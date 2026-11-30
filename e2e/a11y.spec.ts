@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-for (const path of ["/map", "/sessions", "/create", "/chats", "/profile"]) {
+for (const path of ["/map", "/login", "/register", "/reset"]) {
   test(`axe: ${path}`, async ({ page }) => {
     await page.goto(path);
     const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();

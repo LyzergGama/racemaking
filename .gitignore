@@ -5,3 +5,7 @@ node_modules
 test-results
 playwright-report
 screenshots
+supabase/.temp/
+supabase/.branches/
+supabase/.temp/
+supabase/.branches/

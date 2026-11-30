@@ -22,7 +22,7 @@ export const Button = ({ className, ...p }: React.ButtonHTMLAttributes<HTMLButto
 );
 export const Field = ({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) => (
   <label className="block"><TechLabel>{label}</TechLabel>
-    <input disabled className="mt-1 min-h-11 w-full border border-line bg-graphite px-3 text-sm" {...p} /></label>
+    <input className="mt-1 min-h-11 w-full border border-line bg-graphite px-3 text-sm" {...p} /></label>
 );
 export const EmptyState = ({ title, hint }: { title: string; hint: string }) => (
   <div className="border border-dashed border-line p-8 text-center"><p className="font-display text-2xl">{title}</p><p className="mt-2 text-sm text-ash">{hint}</p></div>

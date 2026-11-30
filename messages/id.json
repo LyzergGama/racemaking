@@ -38,7 +38,17 @@
   "empty": "Profil belum diatur",
   "alias": "Alias",
   "region": "Wilayah",
-  "unverified": "BELUM TERVERIFIKASI"
+  "unverified": "BELUM TERVERIFIKASI",
+  "save": "Simpan",
+  "saved": "Profil disimpan.",
+  "notConfigured": "Backend belum dikonfigurasi. Salin .env.example ke .env.local dan jalankan Supabase lokal.",
+  "regionNone": "— pilih wilayah —",
+  "level": {
+   "unverified": "BELUM TERVERIFIKASI",
+   "verified_account": "AKUN TERVERIFIKASI",
+   "vehicle_verified": "KENDARAAN TERVERIFIKASI",
+   "organizer_verified": "PENYELENGGARA TERVERIFIKASI"
+  }
  },
  "create": {
   "title": "Buat sesi",
@@ -62,5 +72,37 @@
   "profileCover": "Foto kendaraan pemilik profil (belum diunggah)",
   "sessionCover": "Foto lokasi atau kendaraan sesi (belum diunggah)",
   "mapHero": "Foto otomotif untuk halaman peta (belum diunggah)"
+ },
+ "auth": {
+  "login": "Masuk",
+  "register": "Daftar",
+  "reset": "Atur ulang kata sandi",
+  "newPassword": "Kata sandi baru",
+  "email": "Email",
+  "password": "Kata sandi",
+  "username": "Nama pengguna",
+  "registerAction": "Buat akun",
+  "resetAction": "Kirim tautan",
+  "newPasswordAction": "Simpan kata sandi",
+  "logout": "Keluar",
+  "haveAccount": "Sudah punya akun? Masuk",
+  "noAccount": "Belum punya akun? Daftar",
+  "forgot": "Lupa kata sandi?",
+  "checkEmail": "Periksa email kamu untuk konfirmasi akun.",
+  "resetSent": "Jika email terdaftar, tautan telah dikirim.",
+  "invalid": "Email atau kata sandi salah, atau email belum dikonfirmasi.",
+  "usernameTaken": "Nama pengguna sudah dipakai.",
+  "rateLimited": "Terlalu banyak percobaan. Coba lagi nanti.",
+  "generic": "Terjadi kesalahan. Coba lagi.",
+  "callbackError": "Tautan tidak valid atau kedaluwarsa.",
+  "hintUsername": "3–20 karakter: huruf kecil, angka, garis bawah."
+ },
+ "validation": {
+  "required": "Wajib diisi.",
+  "email": "Email tidak valid.",
+  "password": "Kata sandi 8–72 karakter.",
+  "username": "Nama pengguna 3–20 karakter: huruf kecil, angka, garis bawah.",
+  "alias": "Alias maksimal 40 karakter.",
+  "region": "Wilayah tidak valid."
  }
 }

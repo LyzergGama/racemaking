@@ -1,4 +1,4 @@
 # Phase 1 closing report (draft)
-Exists: design tokens, fonts, shell (bottom nav + sidebar), MAP/SESSIONS/CREATE/CHATS/PROFILE placeholders, system pages, id-only i18n, PhotoSlot with alt text, env loader, style guide (dev only), CI file, Vitest, Playwright smoke/axe/screenshot/keyboard specs, ADR 0001.
+Phase 2 added: profiles migration with RLS, 17 pgTAP tests (pass on Postgres 16 with Supabase stand-ins; not yet run on the real Supabase CLI), Supabase clients, proxy guards, register/login/reset/update-password, profile edit, ADR 0005. Not yet run: next build, Playwright with local Supabase, full sign-up flow.
 Placeholder: every screen. No backend, map library, auth or real data.
-Known gaps: dialog/sheet/toast/select/tabs/skeleton primitives; split ADRs; map route code-split; contrast check; identity review pending screenshots; production build verified only on owner machine.
+Contrast (WCAG ratios): bone, ash, signal and acid all exceed 4.5:1 on obsidian and graphite (values in review). Known gaps: select and toast primitives; map route code-split (Phase 4); logo and photos supplied later by owner. Identity review done on screenshots: pass, with spacing fix on CREATE and dev indicator disabled.

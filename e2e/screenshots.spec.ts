@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 const sizes = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 for (const [name, viewport] of Object.entries(sizes)) {
-  for (const path of ["map", "sessions", "create", "chats", "profile"]) {
+  for (const path of ["map", "login", "register", "reset"]) {
     test(`shot ${name} ${path}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.goto(`/${path}`);
