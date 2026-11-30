@@ -1,0 +1,66 @@
+{
+ "brand": {
+  "by": "oleh DeadLast.ltd",
+  "logoAlt": "Logo RaceMAKING"
+ },
+ "nav": {
+  "map": "PETA",
+  "sessions": "SESI",
+  "create": "BUAT",
+  "chats": "OBROLAN",
+  "profile": "PROFIL"
+ },
+ "placeholder": {
+  "label": "PLACEHOLDER",
+  "note": "Tampilan awal. Belum terhubung ke data apa pun.",
+  "photo": "FOTO MENYUSUL"
+ },
+ "map": {
+  "title": "Peta",
+  "search": "Cari lokasi",
+  "filter": "Filter",
+  "surface": "Permukaan peta (placeholder, tanpa peta nyata)",
+  "sheet": "Sesi terdekat",
+  "sheetEmpty": "Belum ada sesi. Data muncul setelah backend dibangun."
+ },
+ "sessions": {
+  "title": "Sesi",
+  "empty": "Belum ada sesi",
+  "emptyHint": "Sesi yang kamu ikuti atau buat akan muncul di sini."
+ },
+ "chats": {
+  "title": "Obrolan",
+  "empty": "Belum ada obrolan",
+  "emptyHint": "Obrolan dibuka per sesi, setelah permintaan bergabung disetujui."
+ },
+ "profile": {
+  "title": "Profil",
+  "empty": "Profil belum diatur",
+  "alias": "Alias",
+  "region": "Wilayah",
+  "unverified": "BELUM TERVERIFIKASI"
+ },
+ "create": {
+  "title": "Buat sesi",
+  "fTitle": "Judul",
+  "fCategory": "Kategori",
+  "fDate": "Tanggal & waktu",
+  "fCapacity": "Kapasitas",
+  "fMeeting": "Titik temu",
+  "warn": "Jangan gunakan rumah pribadi sebagai titik temu. Pastikan tempat ini bukan rumah pribadi.",
+  "venueNote": "Sesi lintasan, drag, dan track day wajib memakai venue terverifikasi.",
+  "submit": "Kirim (nonaktif)"
+ },
+ "system": {
+  "notFound": "Halaman tidak ditemukan",
+  "error": "Terjadi kesalahan",
+  "loading": "Memuat",
+  "home": "Ke peta",
+  "retry": "Coba lagi"
+ },
+ "alt": {
+  "profileCover": "Foto kendaraan pemilik profil (belum diunggah)",
+  "sessionCover": "Foto lokasi atau kendaraan sesi (belum diunggah)",
+  "mapHero": "Foto otomotif untuk halaman peta (belum diunggah)"
+ }
+}
