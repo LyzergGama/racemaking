@@ -5,7 +5,9 @@ node_modules
 test-results
 playwright-report
 screenshots
+# Local Supabase development state
 supabase/.temp/
 supabase/.branches/
-supabase/.temp/
-supabase/.branches/
+# Generated local files
+.DS_Store
+*.tsbuildinfo

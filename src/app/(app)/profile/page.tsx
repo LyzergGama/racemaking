@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { PhotoSlot } from "@/components/PhotoSlot";
@@ -19,6 +20,7 @@ export default async function ProfilePage() {
     <div className="mx-auto max-w-2xl space-y-4 p-4 md:p-8">
       <SectionHeader>{t("title")}</SectionHeader>
       <PhotoSlot alt={a("profileCover")} className="h-40" />
+      <div className="flex gap-3"><Link href="/profile/garage" className="inline-flex min-h-11 items-center border border-line px-4 text-sm">{t("garage")}</Link><Link href="/routes" className="inline-flex min-h-11 items-center border border-line px-4 text-sm">{t("routes")}</Link></div>
       {profile ? <ProfileForm profile={profile} /> : <EmptyState title={t("empty")} hint={t("notConfigured")} />}
       <LogoutButton />
     </div>

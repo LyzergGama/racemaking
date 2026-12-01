@@ -1,6 +1,6 @@
 # RaceMAKING
 
-Phase 1: frontend shell. Phase 2: auth and profiles (local Supabase only; nothing is hosted yet).
+Phases 0–4 completed: architecture and setup, frontend shell, authentication and profiles, vehicle garage, and interactive map/route editor. Supabase is running locally; nothing is hosted yet.
 
 ## Local setup
 1. Install Docker Desktop, then `npm install`.

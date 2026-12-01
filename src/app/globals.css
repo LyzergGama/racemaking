@@ -16,3 +16,7 @@
 body { background: var(--color-obsidian); color: var(--color-bone); font-family: var(--font-sans), system-ui, sans-serif; }
 :focus-visible { outline: 2px solid var(--color-signal); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Keep required map attribution and the provider logo clear of floating panels (set --map-*-inset on the screen container). */
+.maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { margin-bottom: var(--map-bottom-inset, 0px); }
+.maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right { margin-right: var(--map-right-inset, 0px); }
+.maplibregl-ctrl-attrib { color: #0a0a0b; }

@@ -1,0 +1,285 @@
+{
+ "note": "Expected coordinates are approximate, entered from general knowledge. Review before trusting scores. toleranceKm is the pass radius.",
+ "queries": [
+  {
+   "query": "Monas, Jakarta",
+   "category": "landmark",
+   "lat": -6.1754,
+   "lon": 106.8272,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Bandara Soekarno-Hatta",
+   "category": "landmark",
+   "lat": -6.1256,
+   "lon": 106.6559,
+   "toleranceKm": 4
+  },
+  {
+   "query": "Gelora Bung Karno, Jakarta",
+   "category": "landmark",
+   "lat": -6.2186,
+   "lon": 106.8019,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Sirkuit Sentul, Bogor",
+   "category": "landmark",
+   "lat": -6.5389,
+   "lon": 106.854,
+   "toleranceKm": 5
+  },
+  {
+   "query": "Gedung Sate, Bandung",
+   "category": "landmark",
+   "lat": -6.9025,
+   "lon": 107.6188,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Alun-alun Bandung",
+   "category": "landmark",
+   "lat": -6.9215,
+   "lon": 107.607,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Candi Borobudur",
+   "category": "landmark",
+   "lat": -7.6079,
+   "lon": 110.2038,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Malioboro, Yogyakarta",
+   "category": "landmark",
+   "lat": -7.793,
+   "lon": 110.3658,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Keraton Yogyakarta",
+   "category": "landmark",
+   "lat": -7.8052,
+   "lon": 110.3642,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Tugu Pahlawan Surabaya",
+   "category": "landmark",
+   "lat": -7.2459,
+   "lon": 112.7378,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Bandara Juanda",
+   "category": "landmark",
+   "lat": -7.3798,
+   "lon": 112.7869,
+   "toleranceKm": 4
+  },
+  {
+   "query": "Pantai Kuta, Bali",
+   "category": "landmark",
+   "lat": -8.7183,
+   "lon": 115.1686,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Ubud, Bali",
+   "category": "landmark",
+   "lat": -8.5069,
+   "lon": 115.2625,
+   "toleranceKm": 5
+  },
+  {
+   "query": "Bandara Ngurah Rai",
+   "category": "landmark",
+   "lat": -8.7482,
+   "lon": 115.1675,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Gunung Bromo",
+   "category": "landmark",
+   "lat": -7.9425,
+   "lon": 112.953,
+   "toleranceKm": 8
+  },
+  {
+   "query": "Danau Toba",
+   "category": "landmark",
+   "lat": 2.6845,
+   "lon": 98.8756,
+   "toleranceKm": 45
+  },
+  {
+   "query": "Masjid Raya Medan",
+   "category": "landmark",
+   "lat": 3.575,
+   "lon": 98.6872,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Pantai Losari, Makassar",
+   "category": "landmark",
+   "lat": -5.1436,
+   "lon": 119.4066,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Jembatan Ampera, Palembang",
+   "category": "landmark",
+   "lat": -2.9917,
+   "lon": 104.7633,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Masjid Raya Baiturrahman, Banda Aceh",
+   "category": "landmark",
+   "lat": 5.5536,
+   "lon": 95.3174,
+   "toleranceKm": 3
+  },
+  {
+   "query": "Sirkuit Mandalika, Lombok",
+   "category": "landmark",
+   "lat": -8.897,
+   "lon": 116.301,
+   "toleranceKm": 6
+  },
+  {
+   "query": "Tugu Khatulistiwa, Pontianak",
+   "category": "landmark",
+   "lat": -0.0023,
+   "lon": 109.3306,
+   "toleranceKm": 4
+  },
+  {
+   "query": "Lawang Sewu, Semarang",
+   "category": "landmark",
+   "lat": -6.984,
+   "lon": 110.4108,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Keraton Surakarta",
+   "category": "landmark",
+   "lat": -7.578,
+   "lon": 110.828,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Alun-alun Malang",
+   "category": "landmark",
+   "lat": -7.9824,
+   "lon": 112.6304,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Kebun Raya Bogor",
+   "category": "landmark",
+   "lat": -6.5976,
+   "lon": 106.7997,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Kota Makassar",
+   "category": "region",
+   "lat": -5.1477,
+   "lon": 119.4327,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Balikpapan",
+   "category": "region",
+   "lat": -1.2654,
+   "lon": 116.8312,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Manado",
+   "category": "region",
+   "lat": 1.4748,
+   "lon": 124.8421,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Kupang",
+   "category": "region",
+   "lat": -10.1772,
+   "lon": 123.607,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Jayapura",
+   "category": "region",
+   "lat": -2.5337,
+   "lon": 140.7181,
+   "toleranceKm": 20
+  },
+  {
+   "query": "Denpasar",
+   "category": "region",
+   "lat": -8.6705,
+   "lon": 115.2126,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Cirebon",
+   "category": "region",
+   "lat": -6.7063,
+   "lon": 108.557,
+   "toleranceKm": 15
+  },
+  {
+   "query": "BSD City, Tangerang",
+   "category": "region",
+   "lat": -6.301,
+   "lon": 106.653,
+   "toleranceKm": 8
+  },
+  {
+   "query": "Jalan Asia Afrika Bandung",
+   "category": "street",
+   "lat": -6.921,
+   "lon": 107.609,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Jalan Braga Bandung",
+   "category": "street",
+   "lat": -6.9175,
+   "lon": 107.6091,
+   "toleranceKm": 2
+  },
+  {
+   "query": "Jalan Jenderal Sudirman Jakarta",
+   "category": "street",
+   "lat": -6.2146,
+   "lon": 106.8227,
+   "toleranceKm": 6
+  },
+  {
+   "query": "Jogja",
+   "category": "variant",
+   "lat": -7.7956,
+   "lon": 110.3695,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Surabya",
+   "category": "typo",
+   "lat": -7.2575,
+   "lon": 112.7521,
+   "toleranceKm": 15
+  },
+  {
+   "query": "Bandung kota",
+   "category": "variant",
+   "lat": -6.9175,
+   "lon": 107.6191,
+   "toleranceKm": 15
+  }
+ ]
+}

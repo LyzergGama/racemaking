@@ -12,7 +12,7 @@ select hasnt_column('public', 'profiles_public', 'role', 'public view hides role
 
 set local role anon;
 select throws_ok('select * from public.profiles', '42501', null, 'anon cannot read profiles table');
-select is((select count(*) from public.profiles_public), 2::bigint, 'anon reads public view');
+select is((select count(*) from public.profiles_public where id in ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222')), 2::bigint, 'anon reads public view');
 select ok(public.username_available('free_name') and not public.username_available('Alice_01'), 'username_available works for anon');
 
 reset role;

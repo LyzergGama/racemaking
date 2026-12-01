@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { env } from "@/lib/env";
-const PRIVATE = ["/sessions", "/create", "/chats", "/profile", "/update-password"];
+const PRIVATE = ["/routes", "/sessions", "/create", "/chats", "/profile", "/update-password"];
 const GUEST_ONLY = ["/login", "/register", "/reset"];
 export async function proxy(request: NextRequest) {
   if (!env.supabaseUrl || !env.supabaseAnonKey) return NextResponse.next();
