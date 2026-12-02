@@ -1,0 +1,134 @@
+# ADR 0009: Session privacy and discovery (Phase 5 M2)
+
+Status: specification, 2 Dec 2026. No M2 code exists yet.
+Labels used below: **Approved** (decided by the project owner), **Proposed** (specified here, needs sign-off), **Unresolved** (an open question, listed in the register at the end; do not guess during implementation).
+
+## Context
+
+State of the repository at `228ddd3` (M1 complete):
+- `sessions` is readable only by its organizer (`sessions_select_own`). No public read path exists. The anonymous map page therefore has nothing to query; it shows dev-only synthetic points.
+- `public_location` is derived by trigger at insert and never client-supplied or client-changeable: the verified venue's location, or the centre of a 0.05 degree grid cell (about 5.5 km) around the precise `meeting_point`. It is stored once; it is not recomputed.
+- `approved_venues` is publicly readable only when verified, through column-level grants (no operator contact or evidence path).
+- `routes` is owner-only. `session_id` is a plain nullable column with no foreign key, and clients have no grant to write it (insert: title, description, geometry, waypoints; update: title, description). Start point, end point and distance are derived from the geometry.
+- ADR 0002 fixes the discovery contract: `sessions_in_bounds(bbox, zoom, filters)`, a row cap, zoom tiers (aggregated cells at wide zoom, points when close). The client constants are `ROW_CAP = 500` and `CELL_ZOOM_MAX = 8` in `src/lib/geo/viewport.ts`.
+- ADR 0003: public discovery shows coarse or venue-level positions only; precise meeting points and full routes go to the organizer and approved participants; no live tracking.
+- ADR 0008 deferred public, coarsened or trimmed routes to Phase 5 and says routes attach to "convoy and touring" categories. The `session_category` enum has no touring value, so the wording cannot be implemented as written.
+- Expiry is described inconsistently. The M1 migration header says expiry arrives in M2; a comment in `transition_session` says expiry is "for the Phase 9 job". The state machine already allows any non-terminal status to move to `expired`, and clients are blocked from doing so.
+- The rate limiter is a no-op. CI runs lint, typecheck, unit tests and build; it does not run the pgTAP suite.
+
+## Decisions
+
+### D1. Public visibility (Approved)
+Public discovery exposes only sessions in status `published`, `open` or `full`. It never exposes `draft`, `in_progress`, `completed`, `cancelled` or `expired`. Organizers keep private access to their own sessions in every status through the existing owner policies. Access for authorized participants is Phase 6 and is not built or pre-built in M2.
+
+### D2. Public discovery RPC with explicit projection (Approved principle; details Proposed)
+- Name follows ADR 0002: `sessions_in_bounds`. Signature, filter names and return shape are Proposed.
+- `SECURITY DEFINER`, `set search_path = ''`, `revoke all ... from public`, explicit grant to `anon` and `authenticated` only (M1 precedent; Supabase default privileges would otherwise grant execute to every role).
+- It returns explicitly listed columns, never `sessions.*` or a row type. Proposed list: `id`, `title`, `category`, `vehicle_kind`, `status`, `starts_at`, `ends_at`, `capacity`, `area_label`, `destination_label`, and `public_location` as longitude/latitude. For venue sessions, the venue id and name. Excluded: `organizer_id`, `meeting_point`, `residential_confirmed`, `location_visibility`, `description`, `requirements`, timestamps of creation and update, and anything derived from the precise point. What is excluded and why is Unresolved in part (Q1).
+- Row filter: status in the D1 set **and** `ends_at > now()`. The time guard is required because scheduled expiry does not exist until Phase 9; without it, finished sessions that were never marked expired would stay public.
+- Inputs are validated: finite numbers, `west < east`, `south < north`, bbox clamped to the Indonesia envelope already used by the constraints (94.5, -11.5, 141.5, 6.5), zoom clamped to 0-20, a maximum bbox span, a closed set of filter values (category, vehicle kind, time window), and the hard row cap.
+- Tiers: zoom at or below 8 returns aggregated cells (counts); above 8 returns points at `public_location`. Output is GeoJSON in the shape `dev-samples.ts` already mimics, so the map layer can switch providers without a contract change.
+
+### D3. Access boundaries (Proposed, consistent with M1)
+| Actor | Can read | Cannot read |
+|---|---|---|
+| anon | D2 RPC output; verified venues (granted columns); `profiles_public` | `sessions`, `routes`, precise points |
+| authenticated, not the organizer | same as anon | other users' sessions in any status, precise points, full routes |
+| organizer | own sessions in all statuses incl. `meeting_point` (existing policy); own routes | other organizers' data |
+| authorized participant | nothing extra in M2 (Phase 6) | n/a |
+| service role / admin | everything; runs expiry | n/a |
+
+Rule: no public `SELECT` policy is added to `sessions` or `routes`. All public reads go through definer functions with fixed projections.
+
+### D4. Route-to-session link (Approved; mechanics Proposed)
+- `routes.session_id` references `sessions(id)` with `ON DELETE SET NULL`. A user's route survives deletion of a session. (Approved)
+- A validation trigger enforces on every write that sets or changes `session_id`: the session exists; its category is `convoy`; `routes.owner_id = sessions.organizer_id`. A user cannot link a route they do not own or a session they do not organize. The check applies to all writers, including the service role. (Approved rule; trigger form Proposed)
+- Clients keep no column grant on `session_id`. Linking and unlinking go through a validated function (name Proposed, for example `link_route_to_session` / `unlink_route`) that checks `auth.uid()` owns both rows. Direct client writes to `session_id` must continue to fail with a permission error, as today. Errors must not reveal whether a session owned by someone else exists (use the same error as a missing row, as `transition_session` does with `P0002`).
+- This supersedes ADR 0008's "convoy and touring": convoy only.
+- Cardinality (one route per session or many) and the status window in which linking is allowed are Unresolved (Q4).
+
+### D5. Privacy-safe route exposure (Principle Proposed; parameters Unresolved)
+- Full geometry, `waypoints`, `start_point` and `end_point` stay owner-only (participants in Phase 6), per ADR 0003. A convoy route's start is likely the meeting point, so publishing it unmodified would defeat the grid.
+- Public exposure is a read-time function (name Proposed, for example `get_public_session_route(session_id)`), definer-style, returning a derived geometry only when the linked session is publicly visible under D1 and not ended. It returns no waypoints, no endpoints, and a distance computed from the public geometry, not the stored value. No second stored copy is kept, so there is nothing to go stale.
+- Derivation: remove everything within a radius R of the route's start and end points, using a Euclidean clip, not a distance along the line, because a route can loop back near its start. If nothing meaningful remains, return no geometry and fall back to the coarse session location plus `destination_label`.
+- R, the minimum route length for any public geometry, whether the destination end is shown at all, and coordinate precision are Unresolved (Q2). Guidance only: R should be at least the grid-cell diagonal (about 7.9 km near the equator) so the clip cannot end inside the start cell.
+
+### D6. Expiry (Approved; mechanics Proposed)
+- M2 implements the database function, its authorization and tests. Phase 9 implements scheduled execution. (Approved)
+- The function (name Proposed, for example `expire_sessions()`) is `SECURITY DEFINER` with `set search_path = ''`, revoked from `public`, `anon` and `authenticated`, and executable by the service role only. Clients still cannot move a session to `expired` (`transition_session` keeps that system-only).
+- It changes status through ordinary `UPDATE`, so `session_transition_allowed` and the M1 triggers still apply. It is idempotent, returns the number of rows changed, and is bounded per call.
+- Proposed eligibility: status in `draft`, `published`, `open`, `full` and `ends_at < now()`. Handling of `in_progress` sessions past `ends_at`, and any grace period, are Unresolved (Q5). Note the consequence: the 10-active-session cap counts `in_progress`, so an abandoned in-progress session occupies a slot until it is resolved.
+- Until Phase 9, an operator may run the function manually; D2's time guard keeps discovery correct regardless.
+- Comment conflict resolved: the M1 header ("expiry arrives in M2") stands for the function; the `transition_session` comment ("Phase 9 job") now means scheduling only. Committed migrations are not edited (M1 hardening precedent), so the wording is corrected by this ADR and, if M2 re-creates `transition_session` anyway, in that migration.
+
+### D7. Sparse-area limitation of the 0.05 degree grid (Documented; decision Unresolved, Q3)
+Limitation: the grid is deterministic by design, so repeated queries cannot be averaged back to the real point, but the cell itself is revealed. A cell is about 5.5 km on a side. Where a cell holds a single hamlet or a few households (rural areas, small islands), "somewhere in this cell" can effectively identify a place or a person, and repeat sessions from the same cell reinforce that. The residential-confirmation rule mitigates this and does not eliminate it. The test bound of 4.5 km between public and precise points reflects a maximum shift of about 3.9 km.
+
+M2 does not change this. M1 behavior, `coarse_grid_deg` and stored `public_location` values stay as they are. Because `public_location` is computed at insert and not recomputed, any change to stored values needs its own migration, a backfill (as H1 did) and approval.
+
+Options considered:
+- A. Larger fixed grid for all sessions: simple, but alters M1 and degrades discovery everywhere; needs a backfill.
+- B. Read-time generalization inside the discovery RPC, snapping to a coarser cell where public-session density is low: no stored data changes, reversible, but needs a density measure.
+- C. Minimum-count suppression (show a point only when a cell has at least k sessions): hides legitimate new events and can leak through timing.
+- D. Limit the alpha to dense regions or invited testers: an operational control, not a design fix.
+- E. Per-region grid sizes via `coarse_grid_deg`: precise, but needs region data and a backfill.
+
+Recommended direction: B, with D as the interim control, revisiting A or E once real data exists. This is a recommendation, not a decision. It does not block M2, which only reads the stored value, but it must be decided before broader public alpha.
+
+### D8. Rate limiting (Documented, not implemented)
+`RateLimiter` is a no-op. The anonymous RPC can be tiled across the map to enumerate all public sessions; the row cap bounds one request, not total volume. That is acceptable for local and closed testing and is a blocker to broader public alpha. Implementing a limiter is outside M2 (Q7).
+
+## Alternatives considered
+- Public `SELECT` policy plus column grants on `sessions` (the `approved_venues` pattern): no row cap, no zoom tiers, no time guard, and every future column becomes a disclosure decision. Rejected.
+- A public view (the `profiles_public` precedent): same limits, plus the advisor flags that ADR 0005 already notes. Rejected.
+- `SECURITY INVOKER` discovery RPC: would still need a public row policy. Rejected.
+- Including `in_progress` in discovery: rejected by D1; it would advertise a group that is gathering right now.
+- Read-time expiry only, no function: leaves statuses stale and active-cap slots occupied. Rejected.
+- Letting clients expire sessions through `transition_session`: contradicts the system-only rule. Rejected.
+- Client-writable `session_id` guarded by a trigger: widens the client write surface that ADR 0008 deliberately closed. Rejected for now.
+- `ON DELETE CASCADE` or `RESTRICT` on the route link: rejected by D4; cascade destroys user data, restrict blocks draft deletion.
+- Publishing the stored route geometry unchanged: reveals the start. Rejected.
+- Storing a precomputed public route: a second source of truth that can go stale. Rejected.
+
+## Security implications
+- Definer functions bypass RLS, so the explicit projection and every filter live in the function body, and the leakage tests below are the safety net. Each new function must revoke explicitly, because default privileges grant execute broadly.
+- Free-text fields can contain an address typed by an organizer. The list projection excludes `description` and `requirements`; moderation (Phase 8) does not exist yet.
+- Exposing `organizer_id` in the list would let observers correlate sessions across cells. Its exclusion from the list is Proposed (Q1).
+- Route linking must not become an existence oracle for other users' sessions or routes.
+- Expiry is a privileged operation; an exposed expiry function would let any user end other people's sessions.
+- The category is client-immutable today, which keeps the convoy-only rule stable. A privileged writer could still change it; a defensive check is worth considering during M2.
+- Bulk enumeration is possible until D8 is resolved. The data exposed is coarse by design.
+
+## Migration implications
+- New forward migration(s) after `20261202000002`; no committed migration is edited. Existing M1 columns, constraints and stored `public_location` values are untouched.
+- Add the foreign key defensively: first null any `session_id` that does not match a session (none can exist from clients today, and the database is local), then add the constraint with `ON DELETE SET NULL`, plus an index on `routes(session_id)` for the lookup and the set-null scan.
+- Add the validation trigger, the link/unlink function, the discovery RPC, the public route function and the expiry function, each with explicit grants.
+- The existing assertion in `supabase/tests/routes_rls.test.sql` (`col_isnt_fk` on `routes.session_id`) will become false and must be inverted in M2; its plan count does not change. It is the only existing test expected to change.
+- No application code is required for the database work. Replacing the dev sample points on the map with the RPC, and the create and sessions pages, are later milestones.
+- Forward-only; the database is local, so no production data migration risk exists yet.
+
+## Testing requirements
+All as pgTAP, in new test files, with the plan counts kept accurate. The 190 existing plans must keep passing.
+1. **Visibility:** each of the eight statuses is created; only published, open and full appear for anon and for an unrelated authenticated user; a session past `ends_at` is absent even if its status is still public.
+2. **Projection allowlist:** the set of returned keys equals the documented list exactly, so adding a column breaks the test.
+3. **Location leakage:** with a distinctive precise point, the full RPC output (both tiers, anon and authenticated) never contains the precise coordinates at any precision, the only position returned is the grid-cell centre or the venue location, and no organizer-private field appears. Venue sessions return the venue location, not the meeting point.
+4. **Authorization:** anon and authenticated cannot read `sessions` or `routes` directly; anon cannot call link or expiry functions; authenticated cannot call expiry; only the service role can.
+5. **Route link:** a convoy route owned by the organizer links; non-convoy sessions are rejected; another user's route and another user's session are rejected without revealing existence; direct writes to `session_id` fail; unlink works; deleting a session leaves the route with a null `session_id`; deleting a route is unaffected.
+6. **Public route:** nothing within radius R of the start or end appears; no waypoints or endpoints are returned; looping routes are handled; short routes return no geometry; nothing is returned for non-public sessions or unlinked routes.
+7. **Expiry:** eligible sessions expire and ineligible ones do not; terminal states are untouched; repeated calls are idempotent; the returned count is correct; the state machine and active-session cap behave afterwards.
+8. **Regression:** all M1 location, venue and state-machine tests still pass.
+
+CI (required for M2 to be considered verified): a job that starts local Supabase (`npx supabase start`), applies migrations from scratch (`db reset`) and runs `npx supabase test db`, failing the build on any failure and required before merge. Existing lint, typecheck, unit and build steps stay. Playwright is not required for M2 because it adds no UI. This checkpoint does not change CI.
+
+## Unresolved register
+- **Q1.** Discovery projection: include organizer identity, `description` or `requirements`? Is a separate public detail RPC part of M2? Proposed default: exclude all three from the list; detail scope undecided.
+- **Q2.** Public route parameters: radius R, minimum length for public geometry, destination-end handling, coordinate precision.
+- **Q3.** Sparse-area approach (D7) and when to decide it. Needed before broader public alpha, not before M2.
+- **Q4.** Route link cardinality (one route per session or many) and the session status window in which linking is allowed. Stricter is easier to loosen later.
+- **Q5.** Expiry of `in_progress` sessions past `ends_at`, and any grace period.
+- **Q6.** Scope of Phase 5 M3 and later, and of Phase 7.
+- **Q7.** Rate-limiter adapter, thresholds and timing relative to the public alpha.
+- **Q8.** Terms of service, privacy policy and moderation policy: owner and timing.
+
+## Observation
+After the H1 hardening, `location_visibility` is used only by table constraints and the update guard (immutability); it no longer influences how `public_location` is derived. This ADR leaves it unchanged.

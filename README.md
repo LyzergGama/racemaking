@@ -1,6 +1,6 @@
 # RaceMAKING
 
-Phases 0–4 completed: architecture and setup, frontend shell, authentication and profiles, vehicle garage, and interactive map/route editor. Supabase is running locally; nothing is hosted yet.
+Phases 0–4 completed: architecture and setup, frontend shell, authentication and profiles, vehicle garage, and interactive map/route editor. Supabase is running locally; nothing is hosted yet. Phase and milestone status: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Local setup
 1. Install Docker Desktop, then `npm install`.
