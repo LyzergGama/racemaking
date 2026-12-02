@@ -6,7 +6,7 @@ insert into public.routes (owner_id, title, geometry, waypoints) values ('aaaaaa
 insert into routes_probe select id from public.routes where title = 'Probe';
 grant select on routes_probe to authenticated;
 select ok((select relrowsecurity from pg_class where oid = 'public.routes'::regclass), 'RLS enabled on routes');
-select col_isnt_fk('public', 'routes', 'session_id', 'session_id has no foreign key until Phase 5');
+select col_is_fk('public', 'routes', 'session_id', 'session_id references sessions (Phase 5 M2)');
 set local role anon;
 select throws_ok('select * from public.routes', '42501', null, 'anon cannot read routes');
 select throws_ok($$select public.create_route('x', null, '{"type":"LineString","coordinates":[[106.8456,-6.2088],[107.6191,-6.9175]]}'::jsonb, '[[106.8456,-6.2088],[107.6191,-6.9175]]'::jsonb)$$, '42501', null, 'anon cannot create routes');

@@ -132,3 +132,18 @@ CI (required for M2 to be considered verified): a job that starts local Supabase
 
 ## Observation
 After the H1 hardening, `location_visibility` is used only by table constraints and the update guard (immutability); it no longer influences how `public_location` is derived. This ADR leaves it unchanged.
+
+## Owner decisions for M2 (2 Dec 2026)
+Recorded when implementation began. They resolve Q1, Q2, Q4 and Q5 for M2; Q3, Q6, Q7 and Q8 stay open.
+- **Q1 (Approved):** the discovery list uses the Proposed projection in D2. `organizer_id`, `description` and `requirements` are excluded. M2 has no separate public detail RPC.
+- **Q2 (Approved):** public route geometry is clipped with a Euclidean radius of 8 km around both the start and end points. If less than 5 km of line remains, no geometry is returned. Coordinates are rounded to 3 decimals. Original endpoints are never exposed. The privacy rationale in D5 stands: 8 km exceeds the grid-cell diagonal (about 7.9 km near the equator), so a clipped line cannot end inside the start cell.
+- **Q4 (Approved):** one route per session, enforced by a partial unique index. Linking and unlinking are allowed only while the session is `draft`, `published`, `open` or `full`.
+- **Q5 (Approved):** `expire_sessions()` expires `draft`, `published`, `open` and `full` sessions once `ends_at` has passed, and also `in_progress` sessions once `ends_at` is more than 24 hours in the past. Nothing is expired inside the grace period. Execution is server-side only (service role).
+
+## M2 implementation record
+Patches are numbered and apply in order. Each migration is forward-only.
+- **Patch 1, route-to-session link:** `20261202000003_routes_session_link.sql`, tests in `routes_session_link.test.sql`, and the `col_isnt_fk` assertion in `routes_rls.test.sql` inverted to `col_is_fk` (plan unchanged at 29).
+  - `routes.session_id` references `sessions(id)` ON DELETE SET NULL. A partial unique index `routes_one_per_session` replaces the separate lookup index ADR D4 mentions, because it serves the same lookups.
+  - Trigger `routes_session_link` validates every writer, including privileged ones: the session must belong to the route's owner, be a convoy, and be draft, published, open or full. A missing session and another owner's session give the same `P0002 session not found`.
+  - Clients keep no column grant on `session_id` and use `link_route_to_session(route, session)` and `unlink_route(route)`, which check `auth.uid()` ownership of both rows and lock the session before the route (audit C4: a session delete's ON DELETE SET NULL locks in that order, so the reverse order could deadlock). `unlink_route` re-checks the link after locking and retries up to 3 times. A linked route cannot be moved without unlinking first.
+  - Trigger `sessions_category_link_guard` stops a session with a linked route from changing away from convoy (the defensive check D4 suggests).
