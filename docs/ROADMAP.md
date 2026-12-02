@@ -26,7 +26,7 @@ Commits `f8495cd` (sessions core) and `228ddd3` (hardening). Database only; no a
 - Hardening H1, M1, M2, M3, L1.
 - Tests: 190 pgTAP plans across six files (27+17+29+67+31+19), reported passing locally by the project owner. Not re-executed in the documentation checkpoint.
 
-### M2: discovery, route linkage, expiry (In progress: specified, not implemented)
+### M2: discovery, route linkage, expiry (In progress: implemented in patches 0001-0005, not yet verified against local Supabase)
 Specification and decisions: **ADR 0009**. Scope:
 1. Public session discovery RPC with an explicit safe-column projection (public statuses: published, open, full).
 2. Public/private access boundaries for sessions.
@@ -37,6 +37,11 @@ Specification and decisions: **ADR 0009**. Scope:
 7. CI job that runs the pgTAP suite (see ADR 0009, "Testing requirements").
 
 M2 is database-only, like M1. It does not change M1 behavior, including the 0.05 degree grid.
+
+M2 implementation status (details and decisions: ADR 0009, "M2 implementation record"; hand-over: `docs/handover-phase5-m2.md`):
+- Done in the patch series, tests written: route-to-session link (scope item 3), public discovery (1, 2), public route (4), expiry function (5), pgTAP CI job (7).
+- Not verified: none of the new pgTAP files has been executed against real local Supabase yet. M2 becomes Done when `npm run db:reset && npm run db:test` and the new CI job pass.
+- Open: Q3 (sparse areas), Q6, Q7 (rate limit), Q8.
 
 ### M3 and later Phase 5 work (Undefined)
 No milestone beyond M2 is defined in the repository. Evidence of remaining work, offered as candidates for the owner to confirm, not as commitments:
@@ -57,7 +62,7 @@ No milestone beyond M2 is defined in the repository. Evidence of remaining work,
 Not blockers for M2 implementation, which targets local and closed testing.
 - **Rate limiting:** the limiter is a no-op (`src/lib/rate-limit/index.ts`); policies such as `session_create` exist but nothing enforces them. A real adapter is required before anonymous or open sign-up exposure. Not implemented in M2.
 - **Sparse-area location privacy:** decision pending (ADR 0009, Q3).
-- **CI coverage:** CI runs lint, typecheck, unit tests and build only; pgTAP and Playwright are not run (addressed for pgTAP in M2).
+- **CI coverage:** CI runs lint, typecheck, unit tests and build, plus (M2) a `database` job that runs the pgTAP suite against local Supabase; the job must still be made required in branch protection. Playwright is not run.
 - **Hosting:** none; Supabase is local.
 - **Map and geocoding terms:** a paid map plan and a self-hosted or alternative geocoder are needed for public launch (ADR 0007; terms to be re-checked before launch).
 - **Legal and policy documents:** no terms of service, privacy policy or moderation policy exist in the repository.

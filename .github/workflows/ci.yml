@@ -12,3 +12,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  database:
+    # ADR 0009: M2 is verified only when the pgTAP suite runs from scratch against local Supabase. Make this job required before merge
+    # in the repository's branch protection settings (a setting, not something a patch can change).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      npm_config_yes: "true" # let npx fetch the Supabase CLI without a prompt in CI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run db:start
+      - run: npm run db:reset
+      - run: npm run db:test
+      - if: always()
+        run: npx supabase stop --no-backup

@@ -1,6 +1,6 @@
 # ADR 0009: Session privacy and discovery (Phase 5 M2)
 
-Status: specification, 2 Dec 2026. No M2 code exists yet.
+Status: specification, 2 Dec 2026. M2 is implemented by the patch series in "M2 implementation record" at the end; verification against local Supabase is pending.
 Labels used below: **Approved** (decided by the project owner), **Proposed** (specified here, needs sign-off), **Unresolved** (an open question, listed in the register at the end; do not guess during implementation).
 
 ## Context
@@ -169,3 +169,4 @@ Patches are numbered and apply in order. Each migration is forward-only.
   - It is an ordinary `UPDATE`, so the M1 triggers and state machine still apply. Each call handles at most `p_limit` rows (1 to 1000), oldest `ends_at` first, locked in that order with `FOR UPDATE SKIP LOCKED`. Skipped rows are picked up by the next call. Repeated calls are idempotent.
   - Expired sessions leave the 10 active-session count, so abandoned in-progress sessions release their organizer's capacity.
   - Scheduling stays in Phase 9; operators may run the function with the service role until then.
+- **Patch 5, CI and documentation:** a `database` job in `.github/workflows/ci.yml` runs `npm run db:start`, `db:reset` and `db:test` and fails the build on any failure; `docs/ROADMAP.md` and `docs/handover-phase5-m2.md` are updated. Making the job required before merge is a branch protection setting and is not done by the patch. Remaining risks are listed in the handover document.
