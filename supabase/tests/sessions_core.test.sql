@@ -20,8 +20,8 @@ select lives_ok($$insert into public.sessions (title, category, starts_at, ends_
 select is((select status::text from public.sessions where title = 'A meet'), 'draft', 'new sessions start as draft');
 select ok((select abs(extensions.st_x(public_location::extensions.geometry) - 106.825) < 1e-9 and abs(extensions.st_y(public_location::extensions.geometry) - -6.225) < 1e-9 from public.sessions where title = 'A meet'), 'public location is the grid-cell center');
 select ok((select extensions.st_distance(public_location, meeting_point) between 1 and 4500 from public.sessions where title = 'A meet'), 'public location differs from the precise point by under 4.5 km');
-select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed, location_visibility) values ('A comm', 'community_event', now() + interval '2 days', now() + interval '2 days 3 hours', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true, 'exact')$$, 'community event may use an exact public place');
-select is((select extensions.st_distance(public_location, meeting_point) from public.sessions where title = 'A comm'), 0::double precision, 'exact visibility keeps the exact point');
+select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('A comm', 'community_event', now() + interval '2 days', now() + interval '2 days 3 hours', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true)$$, 'community event at a non-venue place is created');
+select ok((select extensions.st_distance(public_location, meeting_point) between 1 and 4500 from public.sessions where title = 'A comm'), 'community events at non-venue places stay coarse');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed, location_visibility) values ('A x1', 'meet_up', now() + interval '2 days', now() + interval '2 days 3 hours', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true, 'exact')$$, '23514', null, 'meet-up cannot use exact visibility');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('A x2', 'meet_up', now() + interval '2 days', now() + interval '2 days 3 hours', 20, 'SRID=4326;POINT(106.8456 -6.2088)', false)$$, '23514', null, 'residential confirmation is required without a venue');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, residential_confirmed) values ('A x3', 'meet_up', now() + interval '2 days', now() + interval '2 days 3 hours', 20, true)$$, '23502', null, 'a session needs a location');
@@ -70,6 +70,10 @@ select is((select public.transition_session((select id from public.sessions wher
 select is((select public.transition_session((select id from public.sessions where title = 'A flow'), 'cancelled'))::text, 'cancelled', 'open to cancelled');
 select throws_ok($$select public.transition_session((select id from public.sessions where title = 'A flow'), 'published')$$, '23514', null, 'cancelled is terminal');
 select is((select public.transition_session((select id from public.sessions where title = 'A track'), 'published'))::text, 'published', 'competition session publishes at its approved venue');
+reset role;
+update public.sessions set starts_at = now() + interval '1 hour', ends_at = now() + interval '5 hours' where title = 'A track';
+reset role; set local role authenticated;
+select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', true);
 select is((select public.transition_session((select id from public.sessions where title = 'A track'), 'in_progress'))::text, 'in_progress', 'published to in progress');
 select is((select public.transition_session((select id from public.sessions where title = 'A track'), 'completed'))::text, 'completed', 'in progress to completed');
 select throws_ok($$select public.transition_session((select id from public.sessions where title = 'A track'), 'cancelled')$$, '23514', null, 'completed is terminal');
