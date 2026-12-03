@@ -1,7 +1,7 @@
 -- M2 follow-up (review M-1): unlinking a route from expired, completed and cancelled sessions, and reusing the route.
 -- WRITTEN, NOT EXECUTED unless the follow-up handover says otherwise.
 begin;
-select plan(34);
+select plan(36);
 -- Fixtures (test superuser). Organizer A owns convoys g1..g9 and routes r1..r9; organizer B owns convoy gb and route rb.
 -- g1 expires through the real expire_sessions; g2 completes; g3 is cancelled; g4 is in_progress; g5 is published; g6 is spare (published, for reuse);
 -- g7 is a draft that expires (an "expired former draft"); g8 expires and is used for the cross-owner check together with gb.
@@ -31,7 +31,7 @@ update public.sessions set status = 'completed' where id = 'c7000002-0000-0000-0
 update public.sessions set status = 'cancelled' where id = 'c7000003-0000-0000-0000-000000000000';
 update public.sessions set starts_at = now() - interval '10 hours', ends_at = now() - interval '5 hours' where id in ('c7000001-0000-0000-0000-000000000000', 'c7000007-0000-0000-0000-000000000000', 'c7000008-0000-0000-0000-000000000000', 'c70000b1-0000-0000-0000-000000000000');
 set local role service_role;
-select lives_ok($$do $x$ declare n integer; begin loop n := public.expire_sessions(1000); exit when n = 0; end loop; end $x$$, 'expire_sessions runs to completion as the service role');
+select lives_ok($t$do $x$ declare n integer; begin loop n := public.expire_sessions(1000); exit when n = 0; end loop; end $x$$t$, 'expire_sessions runs to completion as the service role');
 reset role;
 
 -- Fixture sanity and the state the bug report describes
@@ -103,5 +103,12 @@ reset role;
 
 -- Structural: the C4 lock order is preserved
 select ok(position('for share' in pg_get_functiondef('public.unlink_route(uuid)'::regprocedure)) between 1 and position('for update' in pg_get_functiondef('public.unlink_route(uuid)'::regprocedure)) - 1, 'unlink_route still locks the session (for share) before the route (for update)');
+-- Fail-closed status rule (audit L-A). A future enum value cannot be tested without altering the enum (ALTER TYPE ... ADD VALUE inside the
+-- test transaction cannot be used until it commits), so the rule is pinned two ways: (1) every existing status is classified here, so adding
+-- a status to the enum fails this assertion until someone decides, in unlink_route and in this list, whether it may be unlinked; (2) the
+-- function body is an allow-list (not in (...)) and no longer a block-list on in_progress.
+select is_empty($$select s from unnest(enum_range(null::public.session_status)) s where s::text <> all (array['draft', 'published', 'open', 'full', 'in_progress', 'completed', 'cancelled', 'expired'])$$, 'every session status is classified: a new enum value fails here until unlink_route and this test are updated on purpose');
+select ok(position('not in (''draft'', ''published'', ''open'', ''full'', ''completed'', ''cancelled'', ''expired'')' in (select p.prosrc from pg_proc p where p.oid = 'public.unlink_route(uuid)'::regprocedure)) > 0
+      and position('= ''in_progress''' in (select p.prosrc from pg_proc p where p.oid = 'public.unlink_route(uuid)'::regprocedure)) = 0, 'unlink_route uses an explicit allow-list of seven statuses and does not block-list in_progress (fails closed for future statuses)');
 select * from finish();
 rollback;
