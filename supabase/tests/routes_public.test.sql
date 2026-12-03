@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(47);
 -- WRITTEN, NOT EXECUTED by the author (no PostgreSQL in the authoring sandbox). Fixtures: convoy sessions near Jakarta; routes along latitude -6.2 (about 110.7 km per degree of longitude).
 insert into auth.users (id, raw_user_meta_data) values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '{"username":"pr_a"}'), ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '{"username":"pr_b"}'), ('cccccccc-cccc-cccc-cccc-cccccccccccc', '{"username":"pr_c"}'), ('dddddddd-dddd-dddd-dddd-dddddddddddd', '{"username":"pr_adm"}');
 update public.profiles set role = 'admin' where id = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
@@ -35,7 +35,12 @@ update public.sessions set status = 'cancelled' where id = 'a3000009-0000-0000-0
 update public.sessions set status = 'expired' where id = 'a3000010-0000-0000-0000-000000000000';
 update public.sessions set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour' where id = 'a3000011-0000-0000-0000-000000000000'; -- status stays published, only the time guard hides it
 select ok((select prosecdef from pg_proc where oid = 'public.get_public_session_route(uuid)'::regprocedure) and (select array_to_string(proconfig, ',') from pg_proc where oid = 'public.get_public_session_route(uuid)'::regprocedure) ~ '^search_path=("")?$', 'get_public_session_route is SECURITY DEFINER with an empty search_path');
-select ok(has_function_privilege('anon', 'public.get_public_session_route(uuid)', 'execute') and has_function_privilege('authenticated', 'public.get_public_session_route(uuid)', 'execute'), 'anon and authenticated can execute the public route function');
+select ok(not has_function_privilege('anon', 'public.get_public_session_route(uuid)', 'execute'), 'anon cannot execute the public route function (withheld at launch)');
+select ok(not has_function_privilege('authenticated', 'public.get_public_session_route(uuid)', 'execute'), 'authenticated cannot execute the public route function');
+select ok(not has_function_privilege('service_role', 'public.get_public_session_route(uuid)', 'execute'), 'service_role cannot execute the public route function');
+select ok(not exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where p.oid = 'public.get_public_session_route(uuid)'::regprocedure and a.grantee = 0 and a.privilege_type = 'EXECUTE'), 'the PUBLIC pseudo-role cannot execute the public route function');
+select is((select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'get_public_session_route'), 1::bigint, 'there is no overload of get_public_session_route');
+select ok(not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.oid <> 'public.get_public_session_route(uuid)'::regprocedure and p.prosrc ~* 'get_public_session_route' and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'))), 'no other executable public function wraps or references the public route function');
 select is((select count(*) from pg_policies where schemaname = 'public' and tablename = 'routes' and ('anon' = any (roles) or 'public' = any (roles))), 0::bigint, 'no policy gives anon or public any access to routes');
 select is((select array_agg(k order by k collate "C") from jsonb_object_keys(public.get_public_session_route('a3000001-0000-0000-0000-000000000000')) k), array['geometry','properties','type']::text[], 'output has exactly type, geometry and properties');
 select is((select array_agg(k order by k collate "C") from jsonb_object_keys(public.get_public_session_route('a3000001-0000-0000-0000-000000000000')->'properties') k), array['distance_m']::text[], 'properties hold only distance_m');
@@ -65,13 +70,24 @@ select ok(public.get_public_session_route('a3000013-0000-0000-0000-000000000000'
 update public.approved_venues set verification_status = 'suspended' where id = '00000a05-0000-0000-0000-000000000000';
 select ok(public.get_public_session_route('a3000013-0000-0000-0000-000000000000') is null, 'after the venue is suspended the route is no longer public (same listing rule as discovery)');
 reset role; set local role anon;
-select ok(public.get_public_session_route('a3000001-0000-0000-0000-000000000000') is not null, 'anon can read the public route of a public session');
-select ok(public.get_public_session_route('a3000006-0000-0000-0000-000000000000') is null, 'anon gets nothing for a draft session');
+select throws_ok($$select public.get_public_session_route('a3000001-0000-0000-0000-000000000000')$$, '42501', null, 'anon cannot execute the public route function for a public session');
+select throws_ok($$select public.get_public_session_route('a3000006-0000-0000-0000-000000000000')$$, '42501', null, 'anon cannot execute the public route function for a draft session either');
 select throws_ok($$select * from public.routes$$, '42501', null, 'anon still cannot read routes directly');
 reset role; set local role authenticated;
 select set_config('request.jwt.claim.sub', 'cccccccc-cccc-cccc-cccc-cccccccccccc', true);
-select ok(public.get_public_session_route('a3000001-0000-0000-0000-000000000000') is not null, 'an unrelated authenticated user can read the public route of a public session');
+select throws_ok($$select public.get_public_session_route('a3000001-0000-0000-0000-000000000000')$$, '42501', null, 'an unrelated authenticated user cannot execute the public route function');
 select is((select count(*) from public.routes), 0::bigint, 'an unrelated authenticated user still cannot read other users'' routes');
-select ok(public.get_public_session_route('a3000007-0000-0000-0000-000000000000') is null, 'an unrelated authenticated user gets nothing for a non-public session');
+select throws_ok($$select public.get_public_session_route('a3000007-0000-0000-0000-000000000000')$$, '42501', null, 'an unrelated authenticated user cannot execute it for a non-public session either');
+reset role; set local role service_role;
+select throws_ok($$select public.get_public_session_route('a3000001-0000-0000-0000-000000000000')$$, '42501', null, 'service_role cannot execute the public route function');
+reset role; set local role authenticated;
+select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', true);
+select throws_ok($$select public.get_public_session_route('a3000001-0000-0000-0000-000000000000')$$, '42501', null, 'the organizer of the session cannot execute the public route function either');
+select ok((select count(*) from public.routes where id = 'a4000001-0000-0000-0000-000000000000') = 1, 'the owner can still read their own route through RLS');
+select ok(public.get_route('a4000001-0000-0000-0000-000000000000') is not null, 'the owner can still read their own route through get_route');
+select lives_ok($$select public.unlink_route('a4000001-0000-0000-0000-000000000000')$$, 'route unlinking still works for the owner');
+select lives_ok($$select public.link_route_to_session('a4000001-0000-0000-0000-000000000000', 'a3000001-0000-0000-0000-000000000000')$$, 'route linking still works for the owner');
+reset role; set local role anon;
+select ok(jsonb_array_length(public.sessions_in_bounds(105.5, -6.7, 106.5, -5.7, 12)->'features') >= 1, 'anonymous discovery still lists public sessions');
 select * from finish();
 rollback;
