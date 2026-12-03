@@ -26,7 +26,7 @@ Commits `f8495cd` (sessions core) and `228ddd3` (hardening). Database only; no a
 - Hardening H1, M1, M2, M3, L1.
 - Tests: 190 pgTAP plans across six files (27+17+29+67+31+19), reported passing locally by the project owner. Not re-executed in the documentation checkpoint.
 
-### M2: discovery, route linkage, expiry (In progress: implemented in patches 0001-0005, not yet verified against local Supabase)
+### M2: discovery, route linkage, expiry (In progress: implemented and passing on a PostgreSQL 16 stand-in; not verified on real Supabase)
 Specification and decisions: **ADR 0009**. Scope:
 1. Public session discovery RPC with an explicit safe-column projection (public statuses: published, open, full).
 2. Public/private access boundaries for sessions.
@@ -39,8 +39,9 @@ Specification and decisions: **ADR 0009**. Scope:
 M2 is database-only, like M1. It does not change M1 behavior, including the 0.05 degree grid.
 
 M2 implementation status (details and decisions: ADR 0009, "M2 implementation record"; hand-over: `docs/handover-phase5-m2.md`):
-- Done in the patch series, tests written: route-to-session link (scope item 3), public discovery (1, 2), public route (4), expiry function (5), pgTAP CI job (7).
-- Not verified: none of the new pgTAP files has been executed against real local Supabase yet. M2 becomes Done when `npm run db:reset && npm run db:test` and the new CI job pass.
+- Done in the patch series: route-to-session link (scope item 3), public discovery (1, 2), expiry function (5), pgTAP CI job (7).
+- Scope item 4 (public route exposure) is implemented but **withheld at launch** (ADR 0009, Q2 amendment of 3 Dec 2026): EXECUTE on `get_public_session_route` is revoked from every role. Private routes stay owner-only; participant access is Phase 6.
+- Stand-in validation: 355 assertions pass on a PostgreSQL 16 stand-in (clean and populated). This is not real Supabase validation. M2 becomes Done when `npm run db:reset && npm run db:test` and the CI job pass on real local Supabase.
 - Open: Q3 (sparse areas), Q6, Q7 (rate limit), Q8.
 
 ### M3 and later Phase 5 work (Undefined)

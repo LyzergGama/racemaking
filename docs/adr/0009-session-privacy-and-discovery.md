@@ -122,7 +122,7 @@ CI (required for M2 to be considered verified): a job that starts local Supabase
 
 ## Unresolved register
 - **Q1.** Discovery projection: include organizer identity, `description` or `requirements`? Is a separate public detail RPC part of M2? Proposed default: exclude all three from the list; detail scope undecided.
-- **Q2.** Public route parameters: radius R, minimum length for public geometry, destination-end handling, coordinate precision.
+- **Q2.** Public route parameters (radius R, minimum length, destination-end handling, precision). **Superseded for launch by the 3 Dec 2026 amendment: public route geometry is withheld.** Any future public derivation, and the route-start exposure below, remain open.
 - **Q3.** Sparse-area approach (D7) and when to decide it. Needed before broader public alpha, not before M2.
 - **Q4.** Route link cardinality (one route per session or many) and the session status window in which linking is allowed. Stricter is easier to loosen later.
 - **Q5.** Expiry of `in_progress` sessions past `ends_at`, and any grace period.
@@ -136,9 +136,23 @@ After the H1 hardening, `location_visibility` is used only by table constraints 
 ## Owner decisions for M2 (2 Dec 2026)
 Recorded when implementation began. They resolve Q1, Q2, Q4 and Q5 for M2; Q3, Q6, Q7 and Q8 stay open.
 - **Q1 (Approved):** the discovery list uses the Proposed projection in D2. `organizer_id`, `description` and `requirements` are excluded. M2 has no separate public detail RPC.
-- **Q2 (Approved):** public route geometry is clipped with a Euclidean radius of 8 km around both the start and end points. If less than 5 km of line remains, no geometry is returned. Coordinates are rounded to 3 decimals. Original endpoints are never exposed. The privacy rationale in D5 stands: 8 km exceeds the grid-cell diagonal (about 7.9 km near the equator), so a clipped line cannot end inside the start cell.
+- **Q2 (Approved 2 Dec; superseded for launch by the 3 Dec amendment below, which withholds public route geometry):** public route geometry is clipped with a Euclidean radius of 8 km around both the start and end points. If less than 5 km of line remains, no geometry is returned. Coordinates are rounded to 3 decimals. Original endpoints are never exposed. The privacy rationale in D5 stands: 8 km exceeds the grid-cell diagonal (about 7.9 km near the equator), so a clipped line cannot end inside the start cell.
 - **Q4 (Approved):** one route per session, enforced by a partial unique index. Linking and unlinking are allowed only while the session is `draft`, `published`, `open` or `full`.
 - **Q5 (Approved):** `expire_sessions()` expires `draft`, `published`, `open` and `full` sessions once `ends_at` has passed, and also `in_progress` sessions once `ends_at` is more than 24 hours in the past. Nothing is expired inside the grace period. Execution is server-side only (service role).
+
+## Q2 amendment: public route geometry withheld at launch (3 Dec 2026, owner decision)
+Approved after the route-start exposure below was measured. This does not delete the 8 km derivation; it removes every client's ability to execute it.
+- **Public meetup locations:** allowed (the grid-cell centre, or the approved venue point).
+- **Approved venue names and locations:** allowed.
+- **Public destination labels:** structured administrative-area labels only. No public free-text addresses.
+- **Public route geometry:** withheld at launch. `get_public_session_route(uuid)` stays in the schema but EXECUTE is revoked from PUBLIC, `anon`, `authenticated` and `service_role` and granted to no one (migration `20261203000001_withhold_public_session_route.sql`; the function was not dropped and earlier migrations are unchanged). Discovery never read routes and is unaffected.
+- **Private route geometry:** owner-only for now (RLS `owner_id = auth.uid()` and `get_route`). Participant access to precise points and full routes is Phase 6 work and is not designed or implemented.
+- **Re-enabling public geometry** needs a new owner decision and a changed derivation, then real-PostGIS and cumulative-disclosure validation (see "Evidence" below).
+
+Evidence, by strength:
+- *Demonstrated* (PostgreSQL 16 stand-in; not Supabase): on a synthetic straight first segment, extending the first public segment back 8 km recovered the start to within about 32 m (one constructed case). An attempted 1000-route run failed on a script error and produced no result, so no population rate was measured. The assertion that the 8 km clip cannot end inside the start cell holds, but the clip boundary is itself a precise distance from the start, so it narrows the start; the earlier "arc" wording understated this for straight segments.
+- *Synthetic, not reproduced here* (Claude III, NumPy, no real roads or PostGIS): repeated publications from the same start and cumulative disclosure over time can localize starts; larger k reduces this but suppresses more urban routes (59% published at k=3). Treat as exploratory direction, not as attack rates. Policy combinations were not tested together.
+- *Unverified assumptions:* real road geometry, real user behaviour, and whether grid generalization (whole-cell output) fully removes the leak. It was proposed and not prototyped.
 
 ## M2 implementation record
 Patches are numbered and apply in order. Each migration is forward-only.
@@ -163,7 +177,7 @@ Patches are numbered and apply in order. Each migration is forward-only.
   - Returns a GeoJSON Feature (`geometry`, `properties.distance_m`) or SQL NULL. NULL covers, without distinction, an unknown or non-public session, a non-convoy session, no linked route, and too little line remaining. Visibility is the discovery rule: status `published`, `open` or `full`, `ends_at` in the future, and `session_venue_listable` for venue sessions.
   - Derivation (Q2): everything within 8 km of the start or the end is removed (Euclidean buffer, not distance along the line). The **total** remaining length of all pieces, measured before rounding, must be at least 5 km. Coordinates are then rounded to 3 decimals and `distance_m` is computed from the returned geometry. Start, end, waypoints and the stored geometry are never returned.
   - Margin: the buffer is at most about 3 m inside the true 8 km circle and rounding moves a vertex by at most about 80 m, so output stays more than 7.9 km from both endpoints, beyond the grid-cell diagonal (about 7.86 km).
-  - Residual risk, owner decision needed (not changed here): the clip boundary is exactly 8 km from the start. An observer who knows the coarse cell can intersect the 8 km circle around a clip point with that cell and narrow the start from an area to an arc. Options: a per-route random radius offset, or a larger radius. Q2 as approved fixes 8 km, so it is unchanged.
+  - Unresolved route-start exposure: the clip boundary is exactly 8 km from the start. On a straight first segment the start is recoverable to about 32 m (demonstrated on one constructed case). A larger radius or random offset does not stop extrapolation along a straight segment. Alternatives for a future decision: whole-cell grid generalization with removal of cells near both endpoints; stronger suppression near endpoints; or no public geometry. **Status: the function is withheld at launch (3 Dec amendment); the exposure is therefore not reachable by clients but is not fixed.**
 - **Patch 4, expiry:** `20261202000006_expire_sessions.sql` and `sessions_expiry.test.sql`. `expire_sessions(p_limit integer default 500)` is `SECURITY DEFINER`, `set search_path = ''`, revoked from `public`, `anon` and `authenticated`, executable by `service_role` only. It returns the number of sessions changed.
   - Eligible (Q5): `draft`, `published`, `open`, `full` with `ends_at < now()`; `in_progress` only when `ends_at` is more than 24 hours past. Terminal statuses are never touched.
   - It is an ordinary `UPDATE`, so the M1 triggers and state machine still apply. Each call handles at most `p_limit` rows (1 to 1000), oldest `ends_at` first, locked in that order with `FOR UPDATE SKIP LOCKED`. Skipped rows are picked up by the next call. Repeated calls are idempotent.
