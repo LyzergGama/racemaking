@@ -185,3 +185,26 @@ Patches are numbered and apply in order. Each migration is forward-only.
   - Expired sessions leave the 10 active-session count, so abandoned in-progress sessions release their organizer's capacity.
   - Scheduling stays in Phase 9; operators may run the function with the service role until then.
 - **Patch 5, CI and documentation:** a `database` job in `.github/workflows/ci.yml` runs `npm run db:start`, `db:reset` and `db:test` and fails the build on any failure; `docs/ROADMAP.md` and `docs/handover-phase5-m2.md` are updated. Making the job required before merge is a branch protection setting and is not done by the patch. Remaining risks are listed in the handover document.
+
+## M2 review follow-up (3 Dec 2026)
+Independent review of candidate `c304356` produced three items. Changes are in the follow-up series on branch `m2-followup-v1`; the candidate commits are untouched. Nothing below has been run on real Supabase; the new tests are WRITTEN, NOT EXECUTED unless the follow-up handover says otherwise.
+
+### M-1: routes trapped by terminal sessions (amends the unlink half of Q4)
+- **Defect:** `unlink_route` only allowed `draft`, `published`, `open` and `full`. After `expire_sessions` (or completion or cancellation) a linked route could not be unlinked, could not be linked elsewhere (`link_route_to_session` refuses a route that already has a session), and the `ON DELETE SET NULL` path did not apply because clients can delete only drafts. Deleting the route was the only exit.
+- **Decision (owner instruction, 3 Dec 2026; this amends Q4's "unlinking is allowed only while draft, published, open or full"):** `unlink_route` is allowed in every status except `in_progress`. Migration `20261203000003_unlink_route_terminal_sessions.sql` replaces only that status test. The route and its data are kept.
+- **Unchanged:** linking is still allowed only while the session is `draft`, `published`, `open` or `full`, so an unlinked route can never be linked back to an expired, completed or cancelled session; `in_progress` still blocks unlinking; ownership checks; the session-before-route lock order (audit C4); no client column grant on `routes.session_id`.
+- **Tests:** `routes_unlink_terminal.test.sql`.
+- **`expire_sessions` does not unlink routes.** This was considered and not done: it would change what the system writes on a schedule, and the owner can now unlink. A route may therefore remain linked to an expired session until its owner unlinks it. Nothing public reads that link (public route geometry is withheld).
+
+### Open product decision: deleting expired sessions (not implemented)
+- Clients can delete only `draft` sessions (`sessions_delete_own_draft`). An organizer therefore cannot delete a draft that later expired.
+- The schema cannot tell an expired former draft from an expired former published, open or full session: there is no stored previous status and no status history. `expire_sessions` moves both to `expired`.
+- Allowing owners to delete all expired sessions would also let them delete the record of events that were once public (and, later, of sessions with participants, Phase 6), which affects any future moderation, safety or dispute review. A narrow rule needs a design choice first, for example recording the pre-expiry status or a `was_published_at` timestamp, or soft-deleting (archiving) instead of deleting.
+- Consequences today are small: expired sessions no longer count toward the 10 active-session cap and are not public. The test file records the current behavior as "CURRENT BEHAVIOR".
+- **Owner choice needed:** keep as is; allow deleting expired sessions that were never published (needs a way to know); allow deleting any expired session; or archive instead.
+
+### C2b: `is_closed_course` in `session_venue_listable`
+- `venues_compete_needs_closed_course` forbids a venue from permitting `track_session`, `drag_event` or `track_day` unless `is_closed_course`. `session_group` defines the compete group as exactly those three.
+- For a compete category, `category = any(permitted_event_types)` therefore already implies `is_closed_course`, so removing that conjunct from `session_venue_listable` changes no result. It is a logically redundant (equivalent) mutation, as long as the constraint holds. The conjunct is kept as defense in depth and mirrors the M1 predicate in `sessions_before_update`; the venue protections are not weakened.
+- The dependency is pinned by `venues_constraint_dependency.test.sql`: constraint exists and is validated; the compete group equals the constraint's list; each compete category is rejected at a non-closed venue (insert and update); no existing row violates it; the predicate with and without the conjunct agrees for every venue and category.
+- The definitions of the labels "C2b" and "E5" were not available to the follow-up reviewer; this conclusion is about the reconstructed mutation "drop `is_closed_course`", and should be re-confirmed against the original mutant if it is recovered.
