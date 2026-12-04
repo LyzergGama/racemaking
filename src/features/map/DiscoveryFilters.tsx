@@ -1,0 +1,45 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { TechLabel } from "@/components/ui";
+import { activeFilterCount, SESSION_CATEGORIES, TIME_WINDOWS, VEHICLE_KINDS, type DiscoveryFilters as Filters, type SessionCategory, type TimeWindow, type VehicleKind } from "./discovery/types";
+
+const selectCls = "mt-1 min-h-11 w-full border border-line bg-graphite px-3 text-sm";
+
+export function DiscoveryFilters({ id, filters, onChange }: { id: string; filters: Filters; onChange: (next: Filters) => void }) {
+  const t = useTranslations("discovery");
+  return (
+    <div id={id} role="group" aria-label={t("filtersTitle")} className="space-y-3 border border-line bg-graphite p-3">
+      <label className="block">
+        <TechLabel>{t("fCategory")}</TechLabel>
+        <select className={selectCls} value={filters.category ?? ""} onChange={(e) => onChange({ ...filters, category: (e.target.value || null) as SessionCategory | null })}>
+          <option value="">{t("any")}</option>
+          {SESSION_CATEGORIES.map((c) => (
+            <option key={c} value={c}>{t(`category.${c}`)}</option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <TechLabel>{t("fVehicle")}</TechLabel>
+        <select className={selectCls} value={filters.vehicleKind ?? ""} onChange={(e) => onChange({ ...filters, vehicleKind: (e.target.value || null) as VehicleKind | null })}>
+          <option value="">{t("any")}</option>
+          {VEHICLE_KINDS.map((v) => (
+            <option key={v} value={v}>{t(`vehicle.${v}`)}</option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <TechLabel>{t("fWithin")}</TechLabel>
+        <select className={selectCls} value={filters.within ?? ""} onChange={(e) => onChange({ ...filters, within: (e.target.value || null) as TimeWindow | null })}>
+          <option value="">{t("anyTime")}</option>
+          {TIME_WINDOWS.map((w) => (
+            <option key={w} value={w}>{t(`within.${w}`)}</option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="min-h-11 border border-line px-3 font-mono text-xs uppercase tracking-widest text-ash disabled:opacity-40" disabled={activeFilterCount(filters) === 0} onClick={() => onChange({ category: null, vehicleKind: null, within: null })}>
+        {t("reset")}
+      </button>
+    </div>
+  );
+}

@@ -12,5 +12,5 @@ Phases 0–4 completed: architecture and setup, frontend shell, authentication a
 Without `.env.local` the app still runs; the profile page shows a "not configured" notice and no routes are guarded.
 
 ## Checks
-`npm run lint && npm run typecheck && npm test && npm run build`, then `npx playwright test`.
+`npm run lint && npm run typecheck && npm test && npm run build`, then `npx playwright test`. Map discovery has its own mocked-backend e2e suite: `npm run e2e:discovery` (own dev server on :3100; needs Playwright browsers installed).
 Fonts load via next/font/google at build time, so builds need internet access.
