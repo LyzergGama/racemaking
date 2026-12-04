@@ -7,7 +7,9 @@ import { LifecycleActions } from "@/features/sessions/LifecycleActions";
 import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
 import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
 import { getMySession } from "@/features/sessions/queries";
-import { editScope, groupOf } from "@/features/sessions/lifecycle";
+import { RouteSection } from "@/features/sessions/RouteSection";
+import { getSessionRoutes } from "@/features/sessions/routeLink";
+import { canEditRoute, editScope, groupOf, publishBlockedByRoute, routePolicy } from "@/features/sessions/lifecycle";
 import { resolveMapProvider } from "@/lib/map/provider";
 import { formatInZone, ZONE_CODES } from "@/lib/time/zones";
 // Owner-private page: precise coordinates are rendered here, so it must never be statically generated or cached.
@@ -21,6 +23,9 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   if (!s) return <div className="mx-auto max-w-xl p-8"><EmptyState title={t("detail.notFound")} hint={t("detail.notFoundHint")} /><Link href="/sessions" className="mt-4 inline-block text-signal">{t("back")}</Link></div>;
   const scope = editScope(s.status);
   const compete = groupOf(s.category) === "compete";
+  const policy = routePolicy(s.category);
+  const routes = policy === "prohibited" ? null : await getSessionRoutes(s.id);
+  const routeBlocked = publishBlockedByRoute(s.category, !!routes?.linked);
   return (
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
       <Link href="/sessions" className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
@@ -30,9 +35,11 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
         <div className="stripe" aria-hidden />
       </header>
       <section aria-label={t("detail.actions")} className="space-y-2">
-        <LifecycleActions id={s.id} status={s.status} />
+        <LifecycleActions id={s.id} status={s.status} routeBlocked={routeBlocked} />
+        {routeBlocked && s.status === "draft" && <p id="route-block-hint" role="note" className="text-xs text-signal">{t("route.missingBlock")}</p>}
         <p role="note" className="text-xs text-ash">{s.status === "draft" ? t("detail.draftHint") : scope === "wording" ? t("detail.liveHint") : scope === "none" ? t("detail.readOnly") : ""}</p>
       </section>
+      {routes && policy !== "prohibited" && <RouteSection sessionId={s.id} policy={policy} canEdit={canEditRoute(s.category, s.status)} linked={routes.linked} available={routes.available} failed={routes.failed} />}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("detail.schedule")}</h2>
         {([["start", s.starts_at], ["end", s.ends_at]] as const).map(([k, iso]) => (
           <div key={k} className="border-b border-line py-2"><TechLabel>{t(`detail.${k}`)}</TechLabel>

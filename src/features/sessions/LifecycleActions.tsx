@@ -34,13 +34,14 @@ function Confirm({ id, trigger, triggerClass, title, body, confirm, action }: {
 }
 
 /** Only the controls the lifecycle state permits are rendered; the database re-checks every one of them. */
-export function LifecycleActions({ id, status }: { id: string; status: SessionStatus }) {
+export function LifecycleActions({ id, status, routeBlocked = false }: { id: string; status: SessionStatus; routeBlocked?: boolean }) {
   const t = useTranslations("sessions.act");
   const scope = editScope(status);
   if (!canPublish(status) && !canCancel(status) && scope === "none" && !canDelete(status)) return null;
   return (
     <div className="flex flex-wrap gap-2">
-      {canPublish(status) && <Confirm id={id} action={publishSession} trigger={t("publish")} triggerClass="border-signal bg-signal text-obsidian" title={t("publishTitle")} body={t("publishBody")} confirm={t("publishConfirm")} />}
+      {canPublish(status) && routeBlocked && <button type="button" disabled aria-describedby="route-block-hint" className={cn(btn, "border-signal bg-signal text-obsidian")}>{t("publish")}</button>}
+      {canPublish(status) && !routeBlocked && <Confirm id={id} action={publishSession} trigger={t("publish")} triggerClass="border-signal bg-signal text-obsidian" title={t("publishTitle")} body={t("publishBody")} confirm={t("publishConfirm")} />}
       {scope !== "none" && <Link href={`/sessions/${id}/edit`} className={cn(btn, "border-line text-bone")}>{t("edit")}</Link>}
       {canCancel(status) && <Confirm id={id} action={cancelSession} trigger={t("cancel")} triggerClass="border-signal text-signal" title={t("cancelTitle")} body={t("cancelBody")} confirm={t("cancelConfirm")} />}
       {canDelete(status) && <Confirm id={id} action={deleteDraft} trigger={t("delete")} triggerClass="border-line text-ash" title={t("deleteTitle")} body={t("deleteBody")} confirm={t("deleteConfirm")} />}
