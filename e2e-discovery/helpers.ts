@@ -1,6 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 
-export const STYLE_URL = "https://map.e2e.test/style.json";
+export const STYLE_URL = "**/style.json**";
 export const RPC_URL = "**/rest/v1/rpc/sessions_in_bounds";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
 const STYLE = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#101012" } }] };
