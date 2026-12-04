@@ -125,6 +125,22 @@
   "vehicleAny": "Semua kendaraan",
   "back": "Kembali ke sesi saya",
   "open": "Buka",
+  "route": {
+   "title": "Rute",
+   "requiredHint": "Konvoi wajib memiliki tepat satu rute tersimpan sebelum dipublikasikan.",
+   "optionalHint": "Rute bersifat opsional untuk acara komunitas.",
+   "none": "Belum ada rute terhubung.",
+   "missingBlock": "Hubungkan satu rute dulu untuk bisa mempublikasikan konvoi ini.",
+   "view": "Lihat rute",
+   "unlink": "Lepas rute",
+   "choose": "Pilih rute tersimpan",
+   "link": "Hubungkan rute",
+   "working": "Memproses…",
+   "noRoutes": "Kamu belum punya rute yang bebas.",
+   "create": "Buat rute baru",
+   "privateNote": "Rute hanya terlihat olehmu. Geometri rute tidak pernah dibagikan ke publik.",
+   "locked": "Rute tidak bisa diubah pada status sesi ini."
+  },
   "detail": {
    "schedule": "Jadwal",
    "start": "Mulai",
@@ -204,7 +220,12 @@
    "rejected": "Data sesi ditolak. Periksa kembali isian.",
    "readOnly": "Sesi yang sudah berakhir tidak bisa diubah.",
    "notDraft": "Hanya draf yang bisa dihapus.",
-   "fix": "Periksa kembali isian yang ditandai."
+   "fix": "Periksa kembali isian yang ditandai.",
+   "routeRequired": "Konvoi harus punya satu rute sebelum dipublikasikan.",
+   "routeNotAllowed": "Kategori sesi ini tidak bisa memiliki rute.",
+   "routeLinked": "Rute ini sudah terhubung ke sesi lain. Lepas dulu.",
+   "routeStatus": "Status sesi saat ini tidak mengizinkan perubahan rute.",
+   "routeTaken": "Sesi ini sudah memiliki rute."
   },
   "listTz": "Waktu di daftar ditampilkan dalam WIB."
  },

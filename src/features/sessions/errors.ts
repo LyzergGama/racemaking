@@ -3,6 +3,11 @@ export function mapDbError(err: { code?: string; message?: string } | null | und
   const m = (err?.message ?? "").toLowerCase();
   if (err?.code === "P0002") return "sessions.err.notFound";
   if (err?.code === "42501") return "sessions.err.forbidden";
+  if (m.includes("needs a route")) return "sessions.err.routeRequired";
+  if (m.includes("cannot have a route")) return "sessions.err.routeNotAllowed";
+  if (m.includes("already linked")) return "sessions.err.routeLinked";
+  if (m.includes("linking a route") || m.includes("unlinking a route")) return "sessions.err.routeStatus";
+  if (err?.code === "23505") return "sessions.err.routeTaken";
   if (m.includes("active session limit")) return "sessions.err.limit";
   if (m.includes("must start in the future")) return "sessions.err.startPast";
   if (m.includes("already started")) return "sessions.err.startedAlready";

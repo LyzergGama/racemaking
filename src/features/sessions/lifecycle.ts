@@ -19,6 +19,14 @@ export const canPublish = (s: SessionStatus) => s === "draft"; // draft -> publi
 export const canCancel = (s: SessionStatus) => !isTerminal(s);
 export const canDelete = (s: SessionStatus) => s === "draft"; // sessions_delete_own_draft
 
+/** Route rule per category (M5). Mirrors routes_session_link_guard and sessions_before_update; the database stays the authority. */
+export type RoutePolicy = "required" | "optional" | "prohibited";
+export const routePolicy = (c: SessionCategory): RoutePolicy => (c === "convoy" ? "required" : c === "community_event" ? "optional" : "prohibited");
+/** Linking and unlinking are only possible in these statuses (link_route_to_session / unlink_route allow more for unlinking, but only these are offered). */
+export const canEditRoute = (c: SessionCategory, s: SessionStatus) => routePolicy(c) !== "prohibited" && (s === "draft" || s === "published" || s === "open" || s === "full");
+/** A convoy cannot be published until a route is linked. */
+export const publishBlockedByRoute = (c: SessionCategory, hasRoute: boolean) => routePolicy(c) === "required" && !hasRoute;
+
 /** Dashboard filters. Each status belongs to exactly one filter. */
 export const FILTERS = ["draft", "live", "running", "past"] as const;
 export type StatusFilter = (typeof FILTERS)[number];
