@@ -46,7 +46,7 @@ select lives_ok($$update public.routes set title = 'LK route 1 renamed' where id
 select lives_ok($$select public.link_route_to_session('e1000001-0000-0000-0000-000000000000'::uuid, 'f1000002-0000-0000-0000-000000000000'::uuid)$$, 'linking again to the same session is a no-op');
 select throws_ok($$select public.link_route_to_session('e1000002-0000-0000-0000-000000000000'::uuid, 'f1000002-0000-0000-0000-000000000000'::uuid)$$, '23505', null, 'a second route cannot link to the same session');
 select throws_ok($$select public.link_route_to_session('e1000001-0000-0000-0000-000000000000'::uuid, 'f1000009-0000-0000-0000-000000000000'::uuid)$$, '23514', 'route is already linked to a session; unlink it first', 'a linked route cannot be moved without unlinking');
-select throws_ok($$select public.link_route_to_session('e1000002-0000-0000-0000-000000000000'::uuid, 'f1000008-0000-0000-0000-000000000000'::uuid)$$, '23514', 'only convoy sessions can have a route', 'a non-convoy session is rejected');
+select throws_ok($$select public.link_route_to_session('e1000002-0000-0000-0000-000000000000'::uuid, 'f1000008-0000-0000-0000-000000000000'::uuid)$$, '23514', 'this session category cannot have a route', 'a non-convoy session is rejected');
 select lives_ok($$select public.link_route_to_session('e1000003-0000-0000-0000-000000000000'::uuid, 'f1000001-0000-0000-0000-000000000000'::uuid)$$, 'linking is allowed while the session is a draft');
 select lives_ok($$select public.link_route_to_session('e1000004-0000-0000-0000-000000000000'::uuid, 'f1000003-0000-0000-0000-000000000000'::uuid)$$, 'linking is allowed while the session is open');
 select lives_ok($$select public.link_route_to_session('e1000005-0000-0000-0000-000000000000'::uuid, 'f1000004-0000-0000-0000-000000000000'::uuid)$$, 'linking is allowed while the session is full');
@@ -84,7 +84,7 @@ select throws_ok($$select public.unlink_route('e1000009-0000-0000-0000-000000000
 -- privileged writers: the same rules apply
 reset role;
 select throws_ok($$update public.routes set session_id = 'f10000b1-0000-0000-0000-000000000000' where id = 'e1000008-0000-0000-0000-000000000000'$$, 'P0002', 'session not found', 'even a privileged writer cannot link to another owner''s session');
-select throws_ok($$update public.routes set session_id = 'f1000008-0000-0000-0000-000000000000' where id = 'e1000008-0000-0000-0000-000000000000'$$, '23514', 'only convoy sessions can have a route', 'even a privileged writer cannot link a non-convoy session');
+select throws_ok($$update public.routes set session_id = 'f1000008-0000-0000-0000-000000000000' where id = 'e1000008-0000-0000-0000-000000000000'$$, '23514', 'this session category cannot have a route', 'even a privileged writer cannot link a non-convoy session');
 select throws_ok($$update public.routes set session_id = 'f1000007-0000-0000-0000-000000000000' where id = 'e1000008-0000-0000-0000-000000000000'$$, '23514', 'session status does not allow linking a route', 'even a privileged writer cannot link a cancelled session');
 select throws_ok($$update public.sessions set category = 'meet_up' where id = 'f1000002-0000-0000-0000-000000000000'$$, '23514', 'cannot change category while a route is linked', 'a session with a linked route cannot stop being a convoy');
 select lives_ok($$update public.sessions set category = 'meet_up' where id = 'f1000006-0000-0000-0000-000000000000'$$, 'a session without a linked route can still change category (privileged writer)');
