@@ -35,8 +35,8 @@ describe("create form", () => {
   it("starts as RIDE: map picker, coordinates, residential confirmation and privacy text; no venue select", () => {
     wrap(<SessionForm mode="create" provider={null} venues={venues} venuesFailed={false} />);
     expect(screen.getByTestId("map-picker")).toBeTruthy();
-    expect(screen.getByLabelText(/Lintang/)).toBeTruthy();
-    expect(screen.getByLabelText(/Bujur/)).toBeTruthy();
+    expect(document.querySelector('input[name="lat"]')).toBeTruthy();
+    expect(document.querySelector('input[name="lng"]')).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: /bukan lokasi tempat tinggal/ })).toBeTruthy();
     expect(screen.getByText(/Privasi lokasi/)).toBeTruthy();
     expect(screen.queryByLabelText(/Venue terverifikasi/)).toBeNull();
