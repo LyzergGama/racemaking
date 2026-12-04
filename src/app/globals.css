@@ -20,3 +20,6 @@ body { background: var(--color-obsidian); color: var(--color-bone); font-family:
 .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { margin-bottom: var(--map-bottom-inset, 0px); }
 .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right { margin-right: var(--map-right-inset, 0px); }
 .maplibregl-ctrl-attrib { color: #0a0a0b; }
+
+/* Motorsport hazard stripe used under page headers. */
+.stripe { height: 6px; background: repeating-linear-gradient(-45deg, var(--color-signal) 0 8px, transparent 8px 16px); opacity: .85; }

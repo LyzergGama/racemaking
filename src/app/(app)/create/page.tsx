@@ -1,14 +1,18 @@
-import { useTranslations } from "next-intl";
-import { Button, Field, PlaceholderTag, SectionHeader, TechLabel } from "@/components/ui";
-export default function CreatePage() {
-  const t = useTranslations("create"); const p = useTranslations("placeholder");
+import { getTranslations } from "next-intl/server";
+import { SectionHeader } from "@/components/ui";
+import { SessionForm } from "@/features/sessions/SessionForm";
+import { listVenues } from "@/features/sessions/queries";
+import { resolveMapProvider } from "@/lib/map/provider";
+export const dynamic = "force-dynamic";
+export default async function CreatePage() {
+  const t = await getTranslations("create");
+  const { venues, failed } = await listVenues();
   return (
-    <div className="mx-auto max-w-xl space-y-4 p-4 md:p-8">
-      <div className="flex items-center gap-3"><SectionHeader>{t("title")}</SectionHeader><PlaceholderTag label={p("label")} /></div>
-      <Field disabled label={t("fTitle")} /><Field disabled label={t("fCategory")} /><Field disabled label={t("fDate")} /><Field disabled label={t("fCapacity")} /><Field disabled label={t("fMeeting")} />
-      <p role="note" className="border border-signal p-3 text-sm">{t("warn")}</p>
-      <p className="leading-relaxed"><TechLabel>{t("venueNote")}</TechLabel></p>
-      <div className="pt-2"><Button disabled>{t("submit")}</Button></div>
+    <div className="mx-auto max-w-2xl space-y-4 p-4 md:p-8">
+      <SectionHeader>{t("title")}</SectionHeader>
+      <div className="stripe" aria-hidden />
+      <p className="text-sm text-ash">{t("intro")}</p>
+      <SessionForm mode="create" provider={resolveMapProvider()} venues={venues} venuesFailed={failed} />
     </div>
   );
 }

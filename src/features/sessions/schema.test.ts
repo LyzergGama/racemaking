@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { parseCreateInput, parseEditInput, parseLatLng, resolveSchedule, toWkt, type Raw } from "./schema";
+import { venuesFor } from "./venues";
+import type { VenueOption } from "./queries";
+
+const NOW = Date.parse("2026-12-04T05:00:00Z");
+const VENUE = "00000001-0000-4000-8000-000000000000";
+const base: Raw = { title: "  Sunday ride  ", description: "", requirements: "Helm", capacity: "20", vehicleKind: "", areaLabel: "Bandung", destinationLabel: "Lembang",
+  tz: "WIB", startDate: "2026-12-12", startTime: "08:00", endDate: "2026-12-12", endTime: "11:00" };
+const ride: Raw = { ...base, category: "meet_up", lat: "-6.9175", lng: "107.6191", residential: "on" };
+const track: Raw = { ...base, category: "track_session", venueId: VENUE };
+const bad = (r: ReturnType<typeof parseCreateInput>) => (r.ok ? null : { error: r.error, field: r.field });
+
+describe("parseCreateInput: RIDE", () => {
+  it("builds a draft payload with UTC instants, WKT (lng first) and no status/organizer/public_location", () => {
+    const r = parseCreateInput(ride, NOW);
+    expect(r.ok && r.data).toEqual({
+      title: "Sunday ride", description: null, requirements: "Helm", category: "meet_up", vehicle_kind: null,
+      starts_at: "2026-12-12T01:00:00.000Z", ends_at: "2026-12-12T04:00:00.000Z", capacity: 20, area_label: "Bandung", destination_label: null,
+      venue_id: null, meeting_point: "SRID=4326;POINT(107.6191 -6.9175)", residential_confirmed: true,
+    });
+    if (r.ok) for (const k of ["status", "organizer_id", "public_location", "location_visibility"]) expect(r.data).not.toHaveProperty(k);
+  });
+  it("keeps the destination only for convoys", () => {
+    const c = parseCreateInput({ ...ride, category: "convoy" }, NOW);
+    expect(c.ok && c.data.destination_label).toBe("Lembang");
+  });
+  it("applies the chosen time zone (WIT = UTC+9)", () => {
+    const r = parseCreateInput({ ...ride, tz: "WIT" }, NOW);
+    expect(r.ok && r.data.starts_at).toBe("2026-12-11T23:00:00.000Z");
+  });
+  it("requires residential confirmation and a point in Indonesia", () => {
+    expect(bad(parseCreateInput({ ...ride, residential: "" }, NOW))).toEqual({ error: "sessions.err.residential", field: "residential" });
+    expect(bad(parseCreateInput({ ...ride, lat: "", lng: "" }, NOW))?.error).toBe("sessions.err.point");
+    expect(bad(parseCreateInput({ ...ride, lat: "51.5", lng: "-0.12" }, NOW))?.error).toBe("sessions.err.point"); // London
+    expect(bad(parseCreateInput({ ...ride, lat: "abc" }, NOW))?.error).toBe("sessions.err.point");
+  });
+  it("ignores a venue id sent with a RIDE session", () => {
+    const r = parseCreateInput({ ...ride, venueId: VENUE }, NOW);
+    expect(r.ok && r.data.venue_id).toBeNull();
+  });
+});
+describe("parseCreateInput: COMPETE", () => {
+  it("sends a venue id and never a map point", () => {
+    const r = parseCreateInput({ ...track, lat: "-6.9", lng: "107.6", residential: "on" }, NOW);
+    expect(r.ok && r.data).toMatchObject({ venue_id: VENUE, meeting_point: null, residential_confirmed: false, area_label: null, destination_label: null });
+  });
+  it("rejects a missing or malformed venue", () => {
+    expect(bad(parseCreateInput({ ...track, venueId: "" }, NOW))?.error).toBe("sessions.err.venueRequired");
+    expect(bad(parseCreateInput({ ...track, venueId: "not-a-uuid" }, NOW))?.error).toBe("sessions.err.venueRequired");
+  });
+  it("accepts all three competition categories", () => {
+    for (const c of ["track_session", "drag_event", "track_day"]) expect(parseCreateInput({ ...track, category: c }, NOW).ok).toBe(true);
+  });
+});
+describe("shared validation", () => {
+  it.each([
+    [{ title: "" }, "sessions.err.title"], [{ title: "x".repeat(81) }, "sessions.err.title"], [{ description: "x".repeat(2001) }, "sessions.err.description"],
+    [{ requirements: "x".repeat(501) }, "sessions.err.requirements"], [{ capacity: "1" }, "sessions.err.capacity"], [{ capacity: "501" }, "sessions.err.capacity"],
+    [{ capacity: "2.5" }, "sessions.err.capacity"], [{ category: "street_race" }, "sessions.err.category"], [{ tz: "UTC" }, "sessions.err.zone"],
+    [{ vehicleKind: "boat" }, "sessions.err.vehicle"], [{ areaLabel: "x".repeat(61) }, "sessions.err.label"],
+  ])("rejects %j", (patch, key) => { expect(bad(parseCreateInput({ ...ride, ...patch }, NOW))?.error).toBe(key); });
+  it("accepts the boundary values", () => {
+    expect(parseCreateInput({ ...ride, title: "x".repeat(80), capacity: "2" }, NOW).ok).toBe(true);
+    expect(parseCreateInput({ ...ride, capacity: "500" }, NOW).ok).toBe(true);
+  });
+});
+describe("resolveSchedule", () => {
+  it("rejects a start that is already past, evaluated in the chosen zone", () => {
+    // 2026-12-04 11:30 WIB = 04:30Z, which is before NOW (05:00Z); 12:30 WIB = 05:30Z is after.
+    expect(resolveSchedule({ ...base, startDate: "2026-12-04", startTime: "11:30", endDate: "2026-12-04", endTime: "15:00" }, NOW)).toMatchObject({ ok: false, error: "sessions.err.startPast" });
+    expect(resolveSchedule({ ...base, startDate: "2026-12-04", startTime: "12:30", endDate: "2026-12-04", endTime: "15:00" }, NOW).ok).toBe(true);
+    // The same wall time in WIT is earlier in UTC, so it is in the past while WIB is not.
+    expect(resolveSchedule({ ...base, tz: "WIT", startDate: "2026-12-04", startTime: "13:30", endDate: "2026-12-04", endTime: "16:00" }, NOW)).toMatchObject({ ok: false, error: "sessions.err.startPast" });
+  });
+  it("rejects end <= start, spans over 14 days and invalid dates", () => {
+    expect(resolveSchedule({ ...base, endTime: "08:00" }, NOW)).toMatchObject({ error: "sessions.err.endBeforeStart" });
+    expect(resolveSchedule({ ...base, endDate: "2026-12-27" }, NOW)).toMatchObject({ error: "sessions.err.tooLong" });
+    expect(resolveSchedule({ ...base, endDate: "2026-12-26", endTime: "08:00" }, NOW).ok).toBe(true); // exactly 14 days
+    expect(resolveSchedule({ ...base, startDate: "2026-02-30" }, NOW)).toMatchObject({ error: "sessions.err.startInvalid" });
+    expect(resolveSchedule({ ...base, endTime: "" }, NOW)).toMatchObject({ error: "sessions.err.endInvalid" });
+  });
+});
+describe("parseEditInput", () => {
+  it("wording scope sends only title, description and requirements", () => {
+    const r = parseEditInput({ ...ride, title: "New", capacity: "99", startDate: "2020-01-01" }, "wording", "meet_up", NOW);
+    expect(r.ok && Object.keys(r.data).sort()).toEqual(["description", "requirements", "title"]);
+  });
+  it("full scope also sends planning fields, and never category, venue or location", () => {
+    const r = parseEditInput(ride, "full", "meet_up", NOW);
+    expect(r.ok && Object.keys(r.data).sort()).toEqual(["area_label", "capacity", "description", "destination_label", "ends_at", "requirements", "starts_at", "title", "vehicle_kind"]);
+  });
+  it("clears the area for venue sessions and the destination for non-convoys", () => {
+    const v = parseEditInput(track, "full", "track_session", NOW);
+    expect(v.ok && v.data).toMatchObject({ area_label: null, destination_label: null });
+    const m = parseEditInput(ride, "full", "meet_up", NOW);
+    expect(m.ok && m.data.destination_label).toBeNull();
+  });
+  it("still validates a wording-only edit", () => { expect(parseEditInput({ title: "" }, "wording", "meet_up", NOW)).toMatchObject({ ok: false, error: "sessions.err.title" }); });
+});
+describe("coordinates", () => {
+  it("accepts a decimal comma and rounds to 6 places", () => { expect(parseLatLng("-6,2088123456", "106.8456")).toEqual({ lat: -6.208812, lng: 106.8456 }); });
+  it("rejects values outside the Indonesia envelope and non-numbers", () => {
+    expect(parseLatLng("7", "100")).toBeNull(); expect(parseLatLng("0", "142")).toBeNull(); expect(parseLatLng("", "100")).toBeNull(); expect(parseLatLng("x", "y")).toBeNull();
+  });
+  it("writes WKT with longitude first", () => { expect(toWkt({ lat: -6.2, lng: 106.8 })).toBe("SRID=4326;POINT(106.8 -6.2)"); });
+});
+describe("venuesFor", () => {
+  const v = (id: string, types: VenueOption["permitted_event_types"], closed = true): VenueOption => ({ id, name: id, province: "JB", permitted_event_types: types, is_closed_course: closed });
+  const all = [v("a", ["track_session", "drag_event"]), v("b", ["track_day"]), v("c", ["meet_up"], false), v("d", ["track_session"], false)];
+  it("lists only closed courses that permit the exact category", () => {
+    expect(venuesFor(all, "track_session").map((x) => x.id)).toEqual(["a"]);
+    expect(venuesFor(all, "drag_event").map((x) => x.id)).toEqual(["a"]);
+    expect(venuesFor(all, "track_day").map((x) => x.id)).toEqual(["b"]);
+  });
+  it("lists nothing for RIDE categories or before a category is chosen", () => { expect(venuesFor(all, "meet_up")).toEqual([]); expect(venuesFor(all, "")).toEqual([]); });
+});

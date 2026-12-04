@@ -1,0 +1,67 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { ArrowLeft } from "lucide-react";
+import { DataRow, EmptyState, TechLabel } from "@/components/ui";
+import { LifecycleActions } from "@/features/sessions/LifecycleActions";
+import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
+import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
+import { getMySession } from "@/features/sessions/queries";
+import { editScope, groupOf } from "@/features/sessions/lifecycle";
+import { resolveMapProvider } from "@/lib/map/provider";
+import { formatInZone, ZONE_CODES } from "@/lib/time/zones";
+// Owner-private page: precise coordinates are rendered here, so it must never be statically generated or cached.
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export default async function SessionDetail({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const t = await getTranslations("sessions");
+  const { session: s, failed } = await getMySession(id);
+  if (failed) throw new Error("session load failed");
+  if (!s) return <div className="mx-auto max-w-xl p-8"><EmptyState title={t("detail.notFound")} hint={t("detail.notFoundHint")} /><Link href="/sessions" className="mt-4 inline-block text-signal">{t("back")}</Link></div>;
+  const scope = editScope(s.status);
+  const compete = groupOf(s.category) === "compete";
+  return (
+    <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
+      <Link href="/sessions" className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2"><CategoryChips category={s.category} /><SessionStatusBadge status={s.status} /></div>
+        <h1 className="break-words font-display text-4xl leading-none tracking-wide md:text-5xl">{s.title}</h1>
+        <div className="stripe" aria-hidden />
+      </header>
+      <section aria-label={t("detail.actions")} className="space-y-2">
+        <LifecycleActions id={s.id} status={s.status} />
+        <p role="note" className="text-xs text-ash">{s.status === "draft" ? t("detail.draftHint") : scope === "wording" ? t("detail.liveHint") : scope === "none" ? t("detail.readOnly") : ""}</p>
+      </section>
+      <section className="space-y-1"><h2 className="font-display text-2xl">{t("detail.schedule")}</h2>
+        {([["start", s.starts_at], ["end", s.ends_at]] as const).map(([k, iso]) => (
+          <div key={k} className="border-b border-line py-2"><TechLabel>{t(`detail.${k}`)}</TechLabel>
+            <ul className="mt-1 font-mono text-sm">{ZONE_CODES.map((z) => <li key={z}>{formatInZone(iso, z)}</li>)}</ul></div>))}
+        <p className="font-mono text-[11px] text-ash">{t("detail.zonesNote")}</p>
+      </section>
+      <section><h2 className="font-display text-2xl">{t("detail.info")}</h2>
+        <DataRow k={t("detail.capacityLabel")} v={String(s.capacity)} />
+        <DataRow k={t("detail.vehicle")} v={s.vehicle_kind ? (await getTranslations("discovery"))(`vehicle.${s.vehicle_kind}`) : t("vehicleAny")} />
+        {s.destination_label && <DataRow k={t("detail.destination")} v={s.destination_label} />}
+        <div className="mt-3 space-y-3">
+          <div><TechLabel>{t("detail.description")}</TechLabel><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.description ?? <span className="text-ash">{t("detail.noDescription")}</span>}</p></div>
+          <div><TechLabel>{t("detail.requirements")}</TechLabel><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.requirements ?? <span className="text-ash">{t("detail.noRequirements")}</span>}</p></div>
+        </div>
+      </section>
+      <section className="space-y-2"><h2 className="font-display text-2xl">{t("detail.location")}</h2>
+        {compete || s.venue ? (
+          <><DataRow k={t("detail.venue")} v={s.venue ? `${s.venue.name} · ${s.venue.province}` : t("venueUnavailable")} /><p className="text-xs text-ash">{t("detail.venueOnly")}</p></>
+        ) : (
+          <>
+            {s.area_label && <DataRow k={t("detail.area")} v={s.area_label} />}
+            {s.meeting_point && <DataRow k={t("detail.coords")} v={`${s.meeting_point.lat}, ${s.meeting_point.lng}`} />}
+            <p role="note" className="border border-signal p-3 text-sm">{t("detail.ownerOnly")}</p>
+            {s.meeting_point && <MeetingPointPicker provider={resolveMapProvider()} value={s.meeting_point} readOnly label={t("detail.mapLabel")} />}
+            {s.residential_confirmed && <p className="text-xs text-ash">{t("detail.residentialYes")}</p>}
+          </>
+        )}
+      </section>
+      <p className="font-mono text-[11px] text-ash">{t("detail.created")} {formatInZone(s.created_at, "WIB")} · {t("detail.updated")} {formatInZone(s.updated_at, "WIB")}</p>
+    </article>
+  );
+}
