@@ -46,7 +46,7 @@ M2 implementation status (details and decisions: ADR 0009, "M2 implementation re
 
 ### M3 and later Phase 5 work (Undefined)
 No milestone beyond M2 is defined in the repository. Evidence of remaining work, offered as candidates for the owner to confirm, not as commitments:
-- `/create` and `/sessions` are disabled placeholder pages; the map shows dev-only synthetic points (`src/features/map/dev-samples.ts`) meant to be replaced by an RPC-backed provider.
+- `/create` and `/sessions` are disabled placeholder pages; the map's discovery is RPC-backed (`src/features/map/discovery/`, `sessions_in_bounds`); the dev-only synthetic points were removed.
 - `supabase/seed.sql` notes an approved-venues sample arrives in Phase 5; no in-app admin tooling for venues exists (service role or SQL only).
 
 ## Planned

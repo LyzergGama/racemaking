@@ -40,6 +40,11 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
     setSelectedSpotKey(null);
     setSelectedSessionId(null);
   };
+  const back = () => {
+    const spot = spots.find((s) => s.key === selectedSpotKey);
+    if (selectedSessionId && spot && spot.sessions.length > 1) setSelectedSessionId(null); // from a preview back to that location's list
+    else clearSelection();
+  };
   const onSelectSpot = useCallback(
     (key: string) => {
       const spot = spots.find((s) => s.key === key);
@@ -104,7 +109,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         selectedSpotKey={selectedSpotKey}
         selectedSessionId={selectedSessionId}
         onSelect={onSelectSession}
-        onBack={clearSelection}
+        onBack={back}
         onRetry={retry}
       />
     </div>
