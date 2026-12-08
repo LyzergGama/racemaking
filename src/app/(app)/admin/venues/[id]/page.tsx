@@ -4,14 +4,18 @@ import { ArrowLeft } from "lucide-react";
 import { DataRow, EmptyState, TechLabel } from "@/components/ui";
 import { LifecycleBadge, VerificationStatusBadge } from "@/features/venues/badges";
 import { getVenue } from "@/features/venues/queries";
+import { GeoMap } from "@/features/venues/GeoPreview";
+import { Blockers, GeoAuditList, GeoLifecycleActions, GeoLinksPanel, GeoVerificationPanel } from "@/features/venues/GeoPanels";
+import { getGeometryAudit, getVenueGeometry } from "@/features/venues/geometry-queries";
+import { resolveMapProvider } from "@/lib/map/provider";
 import { LifecycleActions, LinksPanel, VerificationPanel } from "@/features/venues/VenueActions";
 import { formatInZone } from "@/lib/time/zones";
 export const dynamic = "force-dynamic";
 export default async function VenueDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const t = await getTranslations("admin.venues");
-  const { venue: v, failed } = await getVenue(id);
-  if (failed) throw new Error("venue load failed");
+  const [{ venue: v, failed }, geo, gaudit] = await Promise.all([getVenue(id), getVenueGeometry(id), getGeometryAudit(id)]);
+  if (failed || geo.failed || gaudit.failed) throw new Error("venue load failed");
   if (!v) return <div className="mx-auto max-w-xl p-8"><EmptyState title={t("detail.notFound")} hint={t("detail.notFoundHint")} /><Link href="/admin/venues" className="mt-4 inline-block text-signal">{t("back")}</Link></div>;
   const unknown = t("unknown");
   const sources = v.links.filter((l) => l.kind === "verification_source").length;
@@ -42,6 +46,36 @@ export default async function VenueDetail({ params }: { params: Promise<{ id: st
         <p role="note" className="border border-line p-3 text-xs text-ash">{t("detail.referenceNote")}</p>
         <p role="note" className="text-xs text-ash">{t("detail.futureNote")}</p>
       </section>
+      <section className="space-y-3"><h2 className="font-display text-2xl">{t("geo.boundary.title")}</h2>
+        <p role="note" className="border border-line p-3 text-xs text-ash">{t("geo.boundary.rule")}</p>
+        {geo.boundary ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2"><LifecycleBadge status={geo.boundary.lifecycle_status} /><VerificationStatusBadge status={geo.boundary.verification_status} /></div>
+            <GeoMap provider={resolveMapProvider()} data={{ boundary: geo.boundary.geometry, tracks: geo.tracks.map((k) => ({ id: k.id, name: k.name, layout: k.layout, gates: [k.start_finish_line, k.finish_line].filter((g): g is NonNullable<typeof g> => g !== null) })) }} />
+            {geo.boundary.area_m2 !== null && <DataRow k={t("geo.boundary.area")} v={`${(geo.boundary.area_m2 / 1e6).toFixed(3)} km²`} />}
+            {geo.boundary.notes && <p className="whitespace-pre-wrap break-words text-sm">{geo.boundary.notes}</p>}
+            {(geo.boundary.lifecycle_status === "draft" || geo.boundary.lifecycle_status === "rejected") && <Link href={`/admin/venues/${v.id}/boundary`} className="inline-flex min-h-11 items-center border border-line px-4 font-display text-lg">{t("geo.boundary.edit")}</Link>}
+            <GeoLifecycleActions subject="boundary" id={geo.boundary.id} venueId={v.id} lifecycle={geo.boundary.lifecycle_status} approvalBlockers={geo.boundary.approval_blockers} />
+            <Blockers review={geo.boundary.review_blockers} approval={geo.boundary.approval_blockers} lifecycle={geo.boundary.lifecycle_status} />
+            <GeoVerificationPanel subject="boundary" id={geo.boundary.id} venueId={v.id} lifecycle={geo.boundary.lifecycle_status} verification={geo.boundary.verification_status} sourceCount={geo.boundary.links.filter((l) => l.kind === "verification_source").length} />
+            <GeoLinksPanel subject="boundary" id={geo.boundary.id} venueId={v.id} lifecycle={geo.boundary.lifecycle_status} links={geo.boundary.links} />
+          </div>
+        ) : (
+          <div className="space-y-2"><p className="text-sm text-ash">{t("geo.boundary.none")}</p><p className="text-xs text-ash">{t("geo.boundary.noneHint")}</p>
+            {v.lifecycle_status !== "archived" && <Link href={`/admin/venues/${v.id}/boundary`} className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg text-signal">{t("geo.boundary.add")}</Link>}</div>
+        )}
+      </section>
+      <section className="space-y-2"><h2 className="font-display text-2xl">{t("geo.tracks.title")}</h2>
+        {geo.tracks.length === 0 ? <div><p className="text-sm text-ash">{t("geo.tracks.none")}</p><p className="text-xs text-ash">{t("geo.tracks.noneHint")}</p></div> : (
+          <ul className="space-y-2">{geo.tracks.map((k) => (
+            <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 border border-line p-3">
+              <div className="min-w-0"><p className="break-words font-display text-xl">{k.name}</p><p className="font-mono text-[11px] text-ash">{t(`geo.kind.${k.layout_kind}`)} · {t(`geo.direction.${k.direction}`)}</p>
+                <div className="mt-1 flex gap-2"><LifecycleBadge status={k.lifecycle_status} /><VerificationStatusBadge status={k.verification_status} /></div></div>
+              <Link href={`/admin/venues/${v.id}/tracks/${k.id}`} className="inline-flex min-h-11 items-center border border-line px-4 font-display text-lg">{t("geo.tracks.open")}</Link>
+            </li>))}</ul>)}
+        {v.lifecycle_status !== "archived" && <Link href={`/admin/venues/${v.id}/tracks/new`} className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg text-signal">{t("geo.tracks.add")}</Link>}
+      </section>
+      <section className="space-y-2"><h2 className="font-display text-2xl">{t("geo.audit.title")}</h2><GeoAuditList entries={gaudit.entries} trackNames={Object.fromEntries(geo.tracks.map((k) => [k.id, k.name]))} /></section>
       <section className="space-y-2"><h2 className="font-display text-2xl">{t("verify.title")}</h2>
         {v.verified_at && <p className="font-mono text-[11px] text-ash">{t("detail.verifiedAt")} {formatInZone(v.verified_at, "WIB")}</p>}
         <VerificationPanel id={v.id} lifecycle={v.lifecycle_status} verification={v.verification_status} sourceCount={sources} />
