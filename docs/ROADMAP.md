@@ -1,6 +1,6 @@
 # RaceMAKING roadmap
 
-Authoritative for phase and milestone status. Last updated 2 Dec 2026 (branch `phase-5-fresh`, base HEAD `228ddd3`).
+Authoritative for phase and milestone status. Last updated 6 Dec 2026 (branch `feat/phase5-m6a-venue-administration`, base `main` at `d50904e`).
 
 Status labels: **Done**, **In progress**, **Planned** (named in the repository, scope not yet specified), **Undefined** (no definition exists in the repository). Where a statement comes from a source other than a committed file, the source is named. Design detail lives in the ADRs, not here.
 
@@ -44,10 +44,20 @@ M2 implementation status (details and decisions: ADR 0009, "M2 implementation re
 - Real Supabase validation: 414/414 pgTAP assertions pass across 12 test files on the local Supabase stack (PostgreSQL 17). `npm run db:reset` and `npm run db:test` passed, and GitHub Actions `check` and `database` jobs passed.
 - Open: Q3 (sparse areas), Q6, Q7 (rate limit), Q8.
 
-### M3 and later Phase 5 work (Undefined)
+### M3, M4, M5 (Done, merged to `main`)
+Per the repository history: M3 map discovery (#2), M4 session management (#3), M5 route and session integration (#4; convoy needs exactly one route to publish, community event optional, other categories prohibited). Their own records are the PR descriptions and `docs/m4-frontend-handover.md`.
+
+### M6: venue administration, track configurations, RACE SESSION enforcement (in progress)
+Design record: **ADR 0010**.
+- **M6-A: venue catalogue and administration (implemented on branch `feat/phase5-m6a-venue-administration`, not merged).** Separate `venues` catalogue with lifecycle (DRAFT, UNDER_REVIEW, APPROVED, REJECTED, SUSPENDED, ARCHIVED) and verification (UNVERIFIED, PARTIALLY_VERIFIED, VERIFIED) as independent fields, admin-only RPCs and RLS, append-only audit history, duplicate protection, reference coordinates only, links and verification sources, admin UI at `/admin/venues`, and 19 idempotent candidate seeds (names only). Sessions and `approved_venues` are unchanged.
+- **M6-B: venue boundaries and track configurations (implemented on branch `feat/phase5-m6b-boundaries-track-configurations`, not merged).** PostGIS boundary per venue, multiple track configurations per venue (layout, start/finish gate, direction), each with its own lifecycle, verification, evidence links and audit; approval gated on valid geometry, verified evidence and containment in the approved boundary; admin UI extends `/admin/venues`. No data seeded; no route matching or race authorization (M6-C). See [ADR 0011](adr/0011-venue-boundaries-track-configurations.md).
+- **M6-B: planned.** Verified geographic boundaries and actual track configurations (one venue, many configurations).
+- **M6-C: planned.** Route-to-track validation and RACE SESSION enforcement. Mandatory rule: no APPROVED venue with a matching APPROVED track configuration = no RACE SESSION creation. No approximate-radius authorization.
+
+### Earlier note on M3 and later work (historical, superseded by the sections above)
 No milestone beyond M2 is defined in the repository. Evidence of remaining work, offered as candidates for the owner to confirm, not as commitments:
 - `/create` and `/sessions` are disabled placeholder pages; the map's discovery is RPC-backed (`src/features/map/discovery/`, `sessions_in_bounds`); the dev-only synthetic points were removed.
-- `supabase/seed.sql` notes an approved-venues sample arrives in Phase 5; no in-app admin tooling for venues exists (service role or SQL only).
+- `supabase/seed.sql` notes an approved-venues sample arrives in Phase 5. M6-A adds in-app venue administration (`/admin/venues`); `approved_venues` itself still has no UI.
 
 ## Planned
 

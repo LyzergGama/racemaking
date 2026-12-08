@@ -1,6 +1,6 @@
 # RaceMAKING
 
-Phases 0–4 completed: architecture and setup, frontend shell, authentication and profiles, vehicle garage, and interactive map/route editor. Supabase is running locally; nothing is hosted yet. Phase and milestone status: [docs/ROADMAP.md](docs/ROADMAP.md).
+Phases 0–4 completed: architecture and setup, frontend shell, authentication and profiles, vehicle garage, and interactive map/route editor. Supabase is running locally; nothing is hosted yet. Phase and milestone status: [docs/ROADMAP.md](docs/ROADMAP.md). Venue administration (M6-A) is at `/admin/venues`, administrators only; see [ADR 0010](docs/adr/0010-venue-catalogue.md). Promote a local test account with `update public.profiles set role = 'admin' where username = '...';` in Supabase Studio.
 
 ## Local setup
 1. Install Docker Desktop, then `npm install`.

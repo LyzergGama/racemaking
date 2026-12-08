@@ -507,5 +507,383 @@
   "WIB": "WIB · Asia/Jakarta",
   "WITA": "WITA · Asia/Makassar",
   "WIT": "WIT · Asia/Jayapura"
+ },
+ "admin": {
+  "venues": {
+   "title": "Katalog venue",
+   "new": "Venue baru",
+   "back": "Kembali ke katalog",
+   "editTitle": "Ubah venue",
+   "newTitle": "Venue baru",
+   "adminOnly": "Hanya administrator.",
+   "search": "Cari nama, nama lain, kota, atau provinsi",
+   "searchAction": "Cari",
+   "filterLifecycle": "Status siklus",
+   "filterVerification": "Verifikasi",
+   "filterDiscipline": "Disiplin",
+   "filterProvince": "Provinsi",
+   "all": "Semua",
+   "reset": "Atur ulang",
+   "count": "{n} venue",
+   "empty": "Belum ada venue.",
+   "emptyHint": "Buat venue pertama atau jalankan seed kandidat.",
+   "emptyFilter": "Tidak ada venue yang cocok.",
+   "emptyFilterHint": "Ubah kata kunci atau filter.",
+   "error": "Katalog venue tidak bisa dimuat",
+   "errorHint": "Coba lagi sebentar lagi.",
+   "truncated": "Menampilkan {n} venue pertama.",
+   "unknown": "Belum diketahui",
+   "notSet": "—",
+   "lifecycle": {
+    "draft": "DRAF",
+    "under_review": "DALAM TINJAUAN",
+    "approved": "DISETUJUI",
+    "rejected": "DITOLAK",
+    "suspended": "DITANGGUHKAN",
+    "archived": "DIARSIPKAN"
+   },
+   "verification": {
+    "unverified": "BELUM TERVERIFIKASI",
+    "partially_verified": "TERVERIFIKASI SEBAGIAN",
+    "verified": "TERVERIFIKASI"
+   },
+   "type": {
+    "circuit": "Sirkuit",
+    "karting_track": "Lintasan gokart",
+    "drag_strip": "Lintasan drag",
+    "off_road_track": "Lintasan off-road",
+    "multi_use": "Serbaguna",
+    "other": "Lainnya"
+   },
+   "discipline": {
+    "road_racing": "Balap jalan raya",
+    "karting": "Gokart",
+    "drag_racing": "Drag racing",
+    "drifting": "Drifting",
+    "motocross": "Motocross",
+    "supermoto": "Supermoto",
+    "rally": "Reli",
+    "autocross": "Autocross",
+    "time_attack": "Time attack",
+    "off_road": "Off-road",
+    "other": "Lainnya"
+   },
+   "linkKind": {
+    "official": "Tautan resmi",
+    "verification_source": "Sumber verifikasi"
+   },
+   "detail": {
+    "notFound": "Venue tidak ditemukan.",
+    "notFoundHint": "Venue mungkin sudah dihapus atau tautannya salah.",
+    "actions": "Tindakan",
+    "info": "Informasi venue",
+    "altNames": "Nama lain",
+    "description": "Deskripsi",
+    "type": "Jenis venue",
+    "disciplines": "Disiplin",
+    "country": "Negara",
+    "province": "Provinsi",
+    "city": "Kota",
+    "address": "Alamat",
+    "reference": "Titik acuan",
+    "referenceNote": "Titik acuan saja. Ini bukan batas wilayah dan tidak dipakai untuk otorisasi apa pun.",
+    "noReference": "Belum ada koordinat acuan.",
+    "verifiedAt": "Diverifikasi",
+    "created": "Dibuat",
+    "updated": "Diubah",
+    "futureNote": "Batas wilayah terverifikasi dan konfigurasi lintasan belum tersedia (tahap berikutnya). Venue ini belum bisa dipakai untuk sesi balap.",
+    "readOnly": "Venue yang diarsipkan tidak bisa diubah."
+   },
+   "act": {
+    "edit": "Ubah",
+    "dismiss": "Kembali",
+    "working": "Memproses…",
+    "confirm": "Konfirmasi",
+    "reason": "Alasan",
+    "reasonRequired": "Alasan wajib diisi.",
+    "approveBlocked": "Setujui hanya bisa untuk venue berstatus TERVERIFIKASI.",
+    "to": {
+     "under_review": "Kirim ke tinjauan",
+     "approved": "Setujui",
+     "rejected": "Tolak",
+     "draft": "Kembalikan ke draf",
+     "suspended": "Tangguhkan",
+     "archived": "Arsipkan"
+    },
+    "title": {
+     "under_review": "Kirim ke tinjauan?",
+     "approved": "Setujui venue ini?",
+     "rejected": "Tolak venue ini?",
+     "draft": "Kembalikan ke draf?",
+     "suspended": "Tangguhkan venue ini?",
+     "archived": "Arsipkan venue ini?"
+    },
+    "body": {
+     "under_review": "Venue masuk antrean tinjauan administrator.",
+     "approved": "Venue ditandai disetujui. Persetujuan tidak otomatis mengizinkan sesi balap.",
+     "rejected": "Venue ditolak. Alasan dicatat di riwayat.",
+     "draft": "Venue kembali ke draf agar bisa dilengkapi.",
+     "suspended": "Venue ditangguhkan. Untuk aktif lagi, venue harus ditinjau ulang.",
+     "archived": "Venue diarsipkan dan tidak bisa diubah lagi. Tindakan ini tidak bisa diurungkan."
+    }
+   },
+   "verify": {
+    "title": "Verifikasi",
+    "level": "Tingkat verifikasi",
+    "note": "Catatan (opsional)",
+    "save": "Simpan verifikasi",
+    "needSource": "Tambahkan sumber verifikasi sebelum menandai venue terverifikasi.",
+    "approvedLock": "Venue yang disetujui harus tetap TERVERIFIKASI. Tangguhkan dulu untuk menurunkan."
+   },
+   "links": {
+    "title": "Tautan dan sumber",
+    "none": "Belum ada tautan.",
+    "kind": "Jenis",
+    "url": "URL (http/https)",
+    "label": "Label (opsional)",
+    "note": "Catatan (opsional)",
+    "add": "Tambah tautan",
+    "remove": "Hapus"
+   },
+   "audit": {
+    "title": "Riwayat perubahan",
+    "none": "Belum ada riwayat.",
+    "system": "sistem",
+    "fields": "Kolom diubah",
+    "action": {
+     "created": "Dibuat",
+     "updated": "Diubah",
+     "lifecycle_changed": "Status siklus berubah",
+     "verification_changed": "Verifikasi berubah",
+     "link_added": "Tautan ditambah",
+     "link_removed": "Tautan dihapus"
+    }
+   },
+   "form": {
+    "name": "Nama",
+    "altNames": "Nama lain (satu per baris)",
+    "altNamesHint": "Maksimal 10 nama.",
+    "description": "Deskripsi",
+    "type": "Jenis venue",
+    "typeNone": "Belum diketahui",
+    "country": "Negara (kode 2 huruf, mis. ID)",
+    "province": "Provinsi",
+    "city": "Kota",
+    "address": "Alamat",
+    "lat": "Lintang acuan",
+    "lng": "Bujur acuan",
+    "coordHint": "Kosongkan jika belum diketahui. Jangan menebak koordinat.",
+    "disciplines": "Disiplin motorsport",
+    "save": "Simpan",
+    "create": "Buat sebagai draf",
+    "cancel": "Batal",
+    "counter": "{n}/{max}"
+   },
+   "err": {
+    "forbidden": "Hanya administrator yang bisa melakukan ini.",
+    "notFound": "Venue tidak ditemukan.",
+    "duplicate": "Sudah ada venue aktif dengan nama ini.",
+    "linkDuplicate": "Tautan ini sudah ada untuk venue ini.",
+    "archived": "Venue yang diarsipkan tidak bisa diubah.",
+    "transition": "Perubahan status ini tidak diizinkan.",
+    "reason": "Alasan wajib diisi untuk tindakan ini.",
+    "needVerified": "Venue yang disetujui harus berstatus TERVERIFIKASI.",
+    "needSource": "Verifikasi memerlukan minimal satu sumber verifikasi.",
+    "rejected": "Data venue ditolak. Periksa kembali isian.",
+    "name": "Nama wajib diisi (maks. 120 karakter).",
+    "altNames": "Maksimal 10 nama lain, masing-masing maks. 120 karakter.",
+    "description": "Deskripsi maksimal 2.000 karakter.",
+    "venueType": "Jenis venue tidak valid.",
+    "country": "Gunakan kode negara 2 huruf, mis. ID.",
+    "place": "Provinsi dan kota maksimal 80 karakter.",
+    "address": "Alamat maksimal 300 karakter.",
+    "discipline": "Disiplin tidak valid.",
+    "coord": "Koordinat di luar rentang yang valid.",
+    "coordPair": "Isi lintang dan bujur bersamaan, atau kosongkan keduanya.",
+    "linkKind": "Pilih jenis tautan.",
+    "url": "Masukkan URL http atau https yang valid.",
+    "label": "Label maksimal 120 karakter.",
+    "note": "Catatan maksimal 500 karakter.",
+    "fix": "Periksa kembali isian yang ditandai."
+   },
+   "geo": {
+     "boundary": {
+       "title": "Batas wilayah venue",
+       "none": "Belum ada batas wilayah untuk venue ini.",
+       "noneHint": "Batas hanya diisi dari data nyata yang bisa dibuktikan. Tidak ada koordinat yang dibuat otomatis.",
+       "add": "Tambah batas wilayah",
+       "edit": "Ubah batas",
+       "area": "Luas",
+       "notes": "Catatan",
+       "editTitle": "Batas wilayah",
+       "newTitle": "Batas wilayah baru",
+       "rule": "Batas wilayah bukan layout lintasan. Layout lintasan dikelola terpisah sebagai konfigurasi lintasan di dalam batas yang sudah disetujui.",
+       "locked": "Geometri batas hanya bisa diubah saat DRAF atau DITOLAK. Geometri yang berubah mengembalikan verifikasi ke BELUM TERVERIFIKASI."
+     },
+     "tracks": {
+       "title": "Konfigurasi lintasan",
+       "none": "Belum ada konfigurasi lintasan.",
+       "noneHint": "Satu venue bisa punya beberapa konfigurasi. Masing-masing punya status dan verifikasi sendiri.",
+       "add": "Tambah konfigurasi",
+       "edit": "Ubah konfigurasi",
+       "open": "Buka",
+       "back": "Kembali ke venue",
+       "newTitle": "Konfigurasi lintasan baru",
+       "editTitle": "Ubah konfigurasi lintasan",
+       "notFound": "Konfigurasi lintasan tidak ditemukan.",
+       "length": "Panjang",
+       "kind": "Jenis layout",
+       "direction": "Arah putaran",
+       "discipline": "Disiplin",
+       "locked": "Geometri hanya bisa diubah saat DRAF atau DITOLAK. Geometri yang berubah mengembalikan verifikasi ke BELUM TERVERIFIKASI.",
+       "futureNote": "Konfigurasi yang disetujui belum otomatis dipakai oleh sesi balap atau pencocokan rute (M6-C)."
+     },
+     "kind": {
+       "closed_circuit": "Sirkuit tertutup",
+       "point_to_point": "Titik ke titik"
+     },
+     "direction": {
+       "clockwise": "Searah jarum jam",
+       "counterclockwise": "Berlawanan jarum jam",
+       "forward": "Maju (dari awal ke akhir garis)"
+     },
+     "map": {
+       "preview": "Pratinjau peta",
+       "noProvider": "Peta belum dikonfigurasi. Menampilkan sketsa skematis.",
+       "schematic": "Sketsa skematis geometri tersimpan",
+       "boundaryLegend": "Batas wilayah",
+       "layoutLegend": "Layout lintasan",
+       "gateLegend": "Garis start/finis",
+       "empty": "Belum ada geometri untuk ditampilkan.",
+       "start": "Titik awal"
+     },
+     "editor": {
+       "geojson": "GeoJSON",
+       "geojsonHint": "Tempel GeoJSON WGS84 (Polygon atau MultiPolygon / LineString) atau gambar di peta. Geometri tidak diperbaiki otomatis.",
+       "draw": "Gambar di peta",
+       "clear": "Hapus gambar",
+       "undo": "Urungkan",
+       "redo": "Ulangi",
+       "polygonHint": "Klik untuk menambah titik, klik titik pertama atau klik ganda untuk menutup poligon.",
+       "lineHint": "Klik untuk menambah titik layout searah arah putaran. Klik ganda untuk selesai.",
+        "circuitHint": "Klik pertama menempatkan START (hijau). Lanjutkan klik untuk menambah titik, lalu klik START lagi untuk menutup sirkuit. FINISH (oranye) berada di koordinat yang sama.",
+        "circuitDrawing": "{n} titik. Klik START untuk menutup (minimal 3 titik).",
+        "circuitClosed": "Sirkuit tertutup. Seret titik untuk mengubah; START dan FINISH tetap menyatu.",
+       "pickStart": "Tandai garis start/finis di peta",
+       "pickFinish": "Tandai garis finis di peta",
+       "pickHint": "Klik dua titik di peta yang melintang lintasan.",
+       "stats": "Titik",
+       "impliedDirection": "Urutan titik menunjukkan arah",
+       "useImplied": "Pakai arah ini",
+       "gateText": "GeoJSON garis (2 titik)",
+       "contextBoundary": "Batas wilayah ditampilkan sebagai acuan."
+     },
+     "form": {
+       "name": "Nama konfigurasi",
+       "description": "Deskripsi",
+       "discipline": "Disiplin",
+       "none": "Tidak ditentukan",
+       "kind": "Jenis layout",
+       "direction": "Arah putaran",
+       "layout": "Layout lintasan (GeoJSON LineString)",
+       "startFinish": "Garis start/finis (GeoJSON, 2 titik)",
+       "finish": "Garis finis terpisah (hanya titik ke titik)",
+       "notes": "Catatan batas (opsional)",
+       "saveBoundary": "Simpan batas",
+       "saveTrack": "Simpan konfigurasi",
+       "saving": "Menyimpan…",
+       "boundaryGeo": "Batas wilayah (GeoJSON Polygon / MultiPolygon)"
+     },
+     "blockers": {
+       "title": "Syarat sebelum persetujuan",
+       "review": "Untuk dikirim ke tinjauan",
+       "approval": "Untuk disetujui",
+       "ok": "Semua syarat terpenuhi.",
+       "hint": "Daftar ini dihitung oleh basis data. Persetujuan ditolak sampai semuanya terpenuhi."
+     },
+     "act": {
+       "title": {
+         "boundary": {
+           "under_review": "Kirim batas ke tinjauan?",
+           "approved": "Setujui batas ini?",
+           "rejected": "Tolak batas ini?",
+           "draft": "Kembalikan ke draf?",
+           "suspended": "Tangguhkan batas ini?",
+           "archived": "Arsipkan batas ini?"
+         },
+         "track": {
+           "under_review": "Kirim konfigurasi ke tinjauan?",
+           "approved": "Setujui konfigurasi ini?",
+           "rejected": "Tolak konfigurasi ini?",
+           "draft": "Kembalikan ke draf?",
+           "suspended": "Tangguhkan konfigurasi ini?",
+           "archived": "Arsipkan konfigurasi ini?"
+         }
+       },
+       "body": {
+         "boundary": {
+           "under_review": "Batas masuk antrean tinjauan. Perlu minimal satu sumber verifikasi.",
+           "approved": "Batas ditandai disetujui. Venue harus sudah disetujui dan batas TERVERIFIKASI.",
+           "rejected": "Batas ditolak. Alasan dicatat di riwayat.",
+           "draft": "Batas kembali ke draf agar bisa digambar ulang.",
+           "suspended": "Batas ditangguhkan. Konfigurasi lintasan yang disetujui harus ditangguhkan dulu.",
+           "archived": "Batas diarsipkan dan tidak bisa diubah lagi."
+         },
+         "track": {
+           "under_review": "Konfigurasi masuk antrean tinjauan. Geometri harus lengkap dan ada sumber verifikasi.",
+           "approved": "Konfigurasi ditandai disetujui. Harus TERVERIFIKASI dan berada di dalam batas venue yang disetujui. Tidak otomatis dipakai sesi balap.",
+           "rejected": "Konfigurasi ditolak. Alasan dicatat di riwayat.",
+           "draft": "Konfigurasi kembali ke draf agar bisa digambar ulang.",
+           "suspended": "Konfigurasi ditangguhkan. Untuk aktif lagi harus ditinjau ulang.",
+           "archived": "Konfigurasi diarsipkan dan tidak bisa diubah lagi."
+         }
+       },
+       "approveBlocked": "Persetujuan belum bisa: lihat daftar syarat di bawah."
+     },
+     "verify": {
+       "needSource": "Tambahkan sumber verifikasi sebelum menandai terverifikasi.",
+       "approvedLock": "Yang disetujui harus tetap TERVERIFIKASI. Tangguhkan dulu untuk menurunkan."
+     },
+     "audit": {
+       "title": "Riwayat batas dan lintasan",
+       "none": "Belum ada riwayat geometri.",
+       "boundary": "Batas",
+       "track": "Lintasan"
+     },
+     "err": {
+       "geojson": "GeoJSON tidak terbaca atau jenis geometrinya salah.",
+       "geojsonEmpty": "GeoJSON wajib diisi.",
+       "geojsonSize": "GeoJSON terlalu besar.",
+       "geojsonOne": "Gunakan satu fitur saja.",
+       "geojsonCrs": "Hanya GeoJSON WGS84 biasa (tanpa CRS) yang diterima.",
+       "polygonRing": "Cincin poligon harus tertutup dan punya minimal 4 titik, dengan koordinat bujur -180..180 dan lintang -90..90.",
+       "polygonVertices": "Batas maksimal 5000 titik.",
+       "notPolygon": "Batas harus berupa Polygon atau MultiPolygon.",
+       "notLine": "Harus berupa LineString.",
+       "coordinates": "Koordinat tidak valid.",
+       "layoutVertices": "Layout butuh 4 sampai 20000 titik.",
+       "layoutLength": "Layout harus sepanjang 100 m sampai 100 km.",
+       "gatePoints": "Garis start/finis harus tepat 2 titik.",
+       "gateLength": "Garis start/finis harus 2 m sampai 100 m dan melintang lintasan.",
+       "kind": "Pilih jenis layout.",
+       "direction": "Arah putaran tidak sesuai dengan jenis layout.",
+       "finishOnCircuit": "Sirkuit tertutup memakai satu garis start/finis, tanpa garis finis terpisah.",
+       "boundaryExists": "Venue ini sudah punya batas wilayah. Ubah yang ada.",
+       "trackDuplicate": "Venue ini sudah punya konfigurasi aktif dengan nama itu.",
+       "venueNotApproved": "Venue harus disetujui lebih dulu.",
+       "needBoundary": "Perlu batas venue yang DISETUJUI dan TERVERIFIKASI.",
+       "outsideBoundary": "Layout dan garis start/finis harus berada di dalam batas venue yang disetujui.",
+       "locked": "Geometri hanya bisa diubah saat DRAF atau DITOLAK.",
+       "boundaryInUse": "Tangguhkan atau arsipkan konfigurasi lintasan yang disetujui lebih dulu.",
+       "tooMany": "Satu venue maksimal 30 konfigurasi.",
+       "directionMismatch": "Arah yang dipilih bertentangan dengan urutan titik layout.",
+       "invalidPolygon": "Poligon tidak valid (misalnya garis saling berpotongan).",
+       "boundaryBounds": "Batas wilayah di luar ukuran yang diizinkan (1.000 m² sampai 500 km²) atau koordinatnya tidak wajar.",
+       "gate": "Garis start/finis tidak valid. Harus lurus, 2 titik, 2–100 m, dan memotong layout tepat satu kali.",
+       "layout": "Layout tidak valid untuk jenis yang dipilih.",
+       "incomplete": "Geometri belum lengkap."
+     }
+   }
+ }
  }
 }
