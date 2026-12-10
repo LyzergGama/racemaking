@@ -14,14 +14,18 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string
 
 import { LifecycleActions } from "./LifecycleActions";
 import { SessionForm } from "./SessionForm";
-import type { OwnerSession, VenueOption } from "./queries";
+import type { OwnerSession, TrackOption } from "./queries";
 import type { SessionStatus } from "./lifecycle";
 
 const wrap = (ui: React.ReactNode) => render(<NextIntlClientProvider locale="id" messages={messages}>{ui}</NextIntlClientProvider>);
-const venues: VenueOption[] = [
-  { id: "00000001-0000-4000-8000-000000000000", name: "Sirkuit A", province: "Jawa Barat", permitted_event_types: ["track_session", "drag_event"], is_closed_course: true },
-  { id: "00000002-0000-4000-8000-000000000000", name: "Sirkuit B", province: "Jawa Timur", permitted_event_types: ["track_day"], is_closed_course: true },
-  { id: "00000003-0000-4000-8000-000000000000", name: "Lapangan Parkir", province: "Bali", permitted_event_types: ["meet_up"], is_closed_course: false },
+const opt = (category: TrackOption["category"], venue: string, province: string, track: string, n: number): TrackOption => ({
+  category, approved_venue_id: `0000000${n}-0000-4000-8000-000000000000`, venue_name: venue, province, track_id: `1000000${n}-0000-4000-8000-000000000000`, track_name: track,
+  discipline: "road_racing", layout_kind: "closed_circuit", direction: "clockwise", length_m: 2500,
+});
+const trackOptions: TrackOption[] = [
+  opt("track_session", "Sirkuit A", "Jawa Barat", "Full", 1),
+  opt("drag_event", "Sirkuit A", "Jawa Barat", "Strip", 2),
+  opt("track_day", "Sirkuit B", "Jawa Timur", "Short", 3),
 ];
 const session = (status: SessionStatus, over: Partial<OwnerSession> = {}): OwnerSession => ({
   id: "5b1c3c52-0a41-4c3e-9d52-1c1c1c1c1c1c", title: "Sunday ride", category: "meet_up", status, starts_at: "2026-12-12T01:00:00.000Z", ends_at: "2026-12-12T04:00:00.000Z", capacity: 20,
@@ -33,7 +37,7 @@ afterEach(cleanup);
 
 describe("create form", () => {
   it("starts as RIDE: map picker, coordinates, residential confirmation and privacy text; no venue select", () => {
-    wrap(<SessionForm mode="create" provider={null} venues={venues} venuesFailed={false} />);
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     expect(screen.getByTestId("map-picker")).toBeTruthy();
     expect(document.querySelector('input[name="lat"]')).toBeTruthy();
     expect(document.querySelector('input[name="lng"]')).toBeTruthy();
@@ -44,36 +48,36 @@ describe("create form", () => {
     expect(screen.queryByText(/Publikasikan/)).toBeNull(); // creating never offers or implies publishing
   });
   it("RIDE offers only RIDE categories", () => {
-    wrap(<SessionForm mode="create" provider={null} venues={venues} venuesFailed={false} />);
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     const opts = within(screen.getByLabelText("Kategori")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
     expect(opts).toEqual(["", "meet_up", "convoy", "community_event"]);
   });
-  it("COMPETE removes the map and coordinates, and lists only venues permitted for the chosen category", async () => {
+  it("COMPETE removes the map and coordinates, and lists only the eligible venue/track pairs for the chosen category", async () => {
     const u = userEvent.setup();
-    wrap(<SessionForm mode="create" provider={null} venues={venues} venuesFailed={false} />);
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     await u.click(screen.getByRole("radio", { name: /COMPETE/ }));
     expect(screen.queryByTestId("map-picker")).toBeNull();
     expect(screen.queryByLabelText(/Lintang/)).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     const cats = within(screen.getByLabelText("Kategori")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
     expect(cats).toEqual(["", "track_session", "drag_event", "track_day"]);
-    const venueNames = () => within(screen.getByLabelText(/Venue terverifikasi/)).getAllByRole("option").slice(1).map((o) => o.textContent);
-    expect((screen.getByLabelText(/Venue terverifikasi/) as HTMLSelectElement).disabled).toBe(true); // no category yet
+    const venueNames = () => within(screen.getByLabelText(/Venue dan konfigurasi trek/)).getAllByRole("option").slice(1).map((o) => o.textContent);
+    expect((screen.getByLabelText(/Venue dan konfigurasi trek/) as HTMLSelectElement).disabled).toBe(true); // no category yet
     await u.selectOptions(screen.getByLabelText("Kategori"), "track_session");
-    expect(venueNames()).toEqual(["Sirkuit A · Jawa Barat"]);
+    expect(venueNames()).toEqual(["Sirkuit A · Jawa Barat · Full (2.50 km)"]);
     await u.selectOptions(screen.getByLabelText("Kategori"), "track_day");
-    expect(venueNames()).toEqual(["Sirkuit B · Jawa Timur"]); // the open lot (not a closed course) never appears
+    expect(venueNames()).toEqual(["Sirkuit B · Jawa Timur · Short (2.50 km)"]); // a venue without an approved track never appears
   });
   it("COMPETE says so when no venue permits the category", async () => {
     const u = userEvent.setup();
-    wrap(<SessionForm mode="create" provider={null} venues={[]} venuesFailed={false} />);
+    wrap(<SessionForm mode="create" provider={null} trackOptions={[]} venuesFailed={false} />);
     await u.click(screen.getByRole("radio", { name: /COMPETE/ }));
     await u.selectOptions(screen.getByLabelText("Kategori"), "drag_event");
-    expect(screen.getByText(/Belum ada venue terverifikasi/)).toBeTruthy();
+    expect(screen.getByText(/Belum ada venue dan konfigurasi trek yang disetujui/)).toBeTruthy();
   });
   it("previews the instant in all three zones and reads input in the chosen zone", async () => {
     const u = userEvent.setup();
-    wrap(<SessionForm mode="create" provider={null} venues={venues} venuesFailed={false} />);
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     await u.type(screen.getByLabelText("Tanggal mulai"), "2026-12-12");
     await u.type(screen.getByLabelText("Jam mulai"), "08:00");
     await u.selectOptions(screen.getByLabelText("Zona waktu"), "WIT");
@@ -82,7 +86,7 @@ describe("create form", () => {
   });
   it("blocks submit on the client and focuses the first bad field", async () => {
     const u = userEvent.setup();
-    wrap(<SessionForm mode="create" provider={null} venues={venues} venuesFailed={false} />);
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     await u.selectOptions(screen.getByLabelText("Kategori"), "meet_up");
     await u.click(screen.getByRole("button", { name: "Simpan sebagai draf" }));
     const alert = screen.getAllByRole("alert")[0];

@@ -12,6 +12,7 @@ export function mapDbError(err: { code?: string; message?: string } | null | und
   if (m.includes("must start in the future")) return "sessions.err.startPast";
   if (m.includes("already started")) return "sessions.err.startedAlready";
   if (m.includes("2 km")) return "sessions.err.pointVenue";
+  if (m.includes("track configuration") || m.includes("track layout") || m.includes("track geometry") || m.includes("venue boundary") || m.includes("venue catalogue") || m.includes("catalogue venue")) return "sessions.err.track";
   if (m.includes("venue")) return "sessions.err.venue";
   if (m.includes("only the wording")) return "sessions.err.wordingOnly";
   if (m.includes("illegal status") || m.includes("system-only")) return "sessions.err.transition";

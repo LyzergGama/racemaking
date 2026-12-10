@@ -7,6 +7,65 @@ insert into public.approved_venues (id, name, operator_name, operator_contact, l
  ('00000003-0000-0000-0000-000000000000', 'S open lot', 'Operator', 'secret-contact', 'SRID=4326;POINT(106.9 -6.5)', 'Jawa Barat', '{meet_up}', False, 'ev/3', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
  ('00000004-0000-0000-0000-000000000000', 'S day only', 'Operator', 'secret-contact', 'SRID=4326;POINT(106.9 -6.5)', 'Jawa Barat', '{track_day}', True, 'ev/4', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
  ('00000005-0000-0000-0000-000000000000', 'S soon suspended', 'Operator', 'secret-contact', 'SRID=4326;POINT(106.9 -6.5)', 'Jawa Barat', '{track_session}', True, 'ev/5', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd');
+-- M6-C fixtures (synthetic, near 0,0). Built ONLY through the supported admin RPCs, in the order an administrator would use them:
+-- venue -> source link -> verified -> under review -> approved -> boundary (same steps) -> track configurations -> legacy bridge.
+-- No trigger is bypassed here. The RPCs generate the ids, so tests look them up by key in m6c_ids ('v:<key>' venue, 't:<key>' track).
+create temp table m6c_ids (k text primary key, id uuid not null);
+grant select on m6c_ids to authenticated, anon;
+create function pg_temp.m6c_venue(p_admin uuid, p_key text, p_av uuid default null, p_boundary boolean default true, p_archive boolean default false) returns uuid language plpgsql as $f$
+declare v uuid; b uuid; u text := 'https://example.org/m6c/' || replace(p_key, ' ', '-');
+begin
+  perform set_config('request.jwt.claim.sub', p_admin::text, true);
+  v := public.admin_create_venue(jsonb_build_object('name', 'M6C ' || p_key));
+  if p_archive then
+    perform public.admin_set_venue_lifecycle(v, 'archived', 'fixture: archived venue');
+  else
+    perform public.admin_add_venue_link(v, 'verification_source', u, 'fixture source');
+    perform public.admin_set_venue_verification(v, 'verified', 'fixture');
+    perform public.admin_set_venue_lifecycle(v, 'under_review');
+    perform public.admin_set_venue_lifecycle(v, 'approved');
+    if p_boundary then
+      b := public.admin_create_venue_boundary(v, '{"type":"Polygon","coordinates":[[[-0.01,-0.01],[0.01,-0.01],[0.01,0.01],[-0.01,0.01],[-0.01,-0.01]]]}'::jsonb);
+      perform public.admin_add_boundary_link(b, 'verification_source', u || '/boundary', 'fixture source');
+      perform public.admin_set_boundary_verification(b, 'verified', 'fixture');
+      perform public.admin_set_boundary_lifecycle(b, 'under_review');
+      perform public.admin_set_boundary_lifecycle(b, 'approved');
+    end if;
+    if p_av is not null then perform public.admin_link_approved_venue(p_av, v, 'fixture'); end if;
+  end if;
+  insert into pg_temp.m6c_ids values ('v:' || p_key, v);
+  perform set_config('request.jwt.claim.sub', '', true);
+  return v;
+end $f$;
+-- p_final: 'approved' (default), 'draft', 'review' (under review, still unverified), 'suspended' (approved, then suspended), 'archived'.
+create function pg_temp.m6c_track(p_admin uuid, p_key text, p_venue_key text, p_drag boolean default false, p_final text default 'approved') returns uuid language plpgsql as $f$
+declare t uuid; v uuid := (select id from pg_temp.m6c_ids where k = 'v:' || p_venue_key); u text := 'https://example.org/m6c/track/' || replace(p_key, ' ', '-'); d jsonb;
+begin
+  perform set_config('request.jwt.claim.sub', p_admin::text, true);
+  d := case when p_drag
+    then '{"discipline":"drag_racing","layout_kind":"point_to_point","direction":"forward","layout":{"type":"LineString","coordinates":[[0,0.005],[0.004,0.005],[0.004,0.0053],[0.008,0.0053]]},"start_finish_line":{"type":"LineString","coordinates":[[0.001,0.0048],[0.001,0.0052]]},"finish_line":{"type":"LineString","coordinates":[[0.007,0.0051],[0.007,0.0055]]}}'::jsonb
+    else '{"discipline":"road_racing","layout_kind":"closed_circuit","direction":"counterclockwise","layout":{"type":"LineString","coordinates":[[0,0],[0.005,0],[0.005,0.003],[0,0.003],[0,0]]},"start_finish_line":{"type":"LineString","coordinates":[[0.0025,-0.0002],[0.0025,0.0002]]}}'::jsonb end;
+  t := public.admin_create_track_configuration(v, d || jsonb_build_object('name', 'M6C ' || p_key));
+  if p_final = 'archived' then
+    perform public.admin_set_track_lifecycle(t, 'archived', 'fixture: archived track');
+  elsif p_final <> 'draft' then
+    perform public.admin_add_track_link(t, 'verification_source', u, 'fixture source');
+    if p_final <> 'review' then perform public.admin_set_track_verification(t, 'verified', 'fixture'); end if;
+    perform public.admin_set_track_lifecycle(t, 'under_review');
+    if p_final in ('approved', 'suspended') then perform public.admin_set_track_lifecycle(t, 'approved'); end if;
+    if p_final = 'suspended' then perform public.admin_set_track_lifecycle(t, 'suspended', 'fixture: suspended after approval'); end if;
+  end if;
+  insert into pg_temp.m6c_ids values ('t:' || p_key, t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  return t;
+end $f$;
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core1', '00000001-0000-0000-0000-000000000000');
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core4', '00000004-0000-0000-0000-000000000000');
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core5', '00000005-0000-0000-0000-000000000000');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core1c', 'core1');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core1d', 'core1', true);
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core4c', 'core4');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'core5c', 'core5');
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('f0000001-0000-0000-0000-000000000000','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','Fix draft','meet_up','draft', now()+interval '1 day', now()+interval '1 day 3 hours', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true), ('f0000002-0000-0000-0000-000000000000','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','Fix published','meet_up','published', now()+interval '1 day', now()+interval '1 day 3 hours', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true);
 select ok((select relrowsecurity from pg_class where oid = 'public.sessions'::regclass), 'RLS enabled on sessions');
 select ok(public.session_transition_allowed('draft','published') and not public.session_transition_allowed('draft','open') and public.session_transition_allowed('open','full') and public.session_transition_allowed('full','open') and public.session_transition_allowed('in_progress','cancelled') and not public.session_transition_allowed('completed','cancelled') and not public.session_transition_allowed('cancelled','published'), 'transition matrix');
@@ -34,12 +93,12 @@ select throws_ok($$insert into public.sessions (title, category, starts_at, ends
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A x6', 'track_session', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000003-0000-0000-0000-000000000000')$$, '23514', null, 'verified venue that is not a closed course is rejected for competition');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A x7', 'drag_event', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000004-0000-0000-0000-000000000000')$$, '23514', null, 'closed course that does not permit the category is rejected');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A x8', 'meet_up', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000002-0000-0000-0000-000000000000')$$, '23514', null, 'meet-up at an unverified venue is rejected');
-select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A track', 'track_session', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000001-0000-0000-0000-000000000000')$$, 'track session at a verified closed course is created');
+select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id, track_configuration_id) values ('A track', 'track_session', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000001-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:core1c'))$$, 'track session at a verified closed course is created');
 reset role;
 select is((select extensions.st_distance(public_location, 'SRID=4326;POINT(106.9 -6.5)'::extensions.geography) from public.sessions where title = 'A track'), 0::double precision, 'venue sessions show the venue location');
 set local role authenticated;
-select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A drag', 'drag_event', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000001-0000-0000-0000-000000000000')$$, 'drag event at a verified closed course is created');
-select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A day', 'track_day', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000004-0000-0000-0000-000000000000')$$, 'track day at a venue that permits it is created');
+select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id, track_configuration_id) values ('A drag', 'drag_event', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000001-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:core1d'))$$, 'drag event at a verified closed course is created');
+select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id, track_configuration_id) values ('A day', 'track_day', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000004-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:core4c'))$$, 'track day at a venue that permits it is created');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('A y1', 'meet_up', now() - interval '1 hour', now() + interval '1 hour', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true)$$, '23514', null, 'session cannot start in the past');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('A y2', 'meet_up', now() + interval '2 days', now() + interval '1 day', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true)$$, '23514', null, 'end must be after start');
 select throws_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('A y3', 'meet_up', now() + interval '2 days', now() + interval '20 days', 20, 'SRID=4326;POINT(106.8456 -6.2088)', true)$$, '23514', null, 'duration over 14 days rejected');
@@ -84,7 +143,7 @@ select is((select public.transition_session((select id from public.sessions wher
 select is((select public.transition_session((select id from public.sessions where title = 'A track'), 'completed'))::text, 'completed', 'in progress to completed');
 select throws_ok($$select public.transition_session((select id from public.sessions where title = 'A track'), 'cancelled')$$, '23514', null, 'completed is terminal');
 with d as (delete from public.sessions where title = 'A track' returning 1) select is((select count(*) from d), 0::bigint, 'only drafts can be deleted');
-select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id) values ('A susp', 'track_session', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000005-0000-0000-0000-000000000000')$$, 'draft at a venue that is later suspended');
+select lives_ok($$insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id, track_configuration_id) values ('A susp', 'track_session', now() + interval '2 days', now() + interval '2 days 3 hours', 20, '00000005-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:core5c'))$$, 'draft at a venue that is later suspended');
 reset role;
 update public.approved_venues set verification_status = 'suspended' where id = '00000005-0000-0000-0000-000000000000';
 reset role; set local role authenticated;
