@@ -27,6 +27,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: Diagnose database port before Supabase startup
+        run: |
+          echo "=== Port 54322 listeners ==="
+          sudo ss -ltnp | grep ":54322" || true
+          echo "=== Existing Docker containers ==="
+          docker ps -a --format "table {{.ID}}\t{{.Names}}\t{{.Ports}}" | grep -E "54322|supabase" || true
       - run: npm run db:start
       - run: npm run db:reset
       - run: npm run db:test
