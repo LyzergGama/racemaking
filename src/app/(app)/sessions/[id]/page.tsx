@@ -6,7 +6,8 @@ import { DataRow, EmptyState, TechLabel } from "@/components/ui";
 import { LifecycleActions } from "@/features/sessions/LifecycleActions";
 import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
 import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
-import { getMySession } from "@/features/sessions/queries";
+import { getMySession, getSessionGeometry } from "@/features/sessions/queries";
+import { VenueGeometry } from "@/features/sessions/VenueGeometry";
 import { RouteSection } from "@/features/sessions/RouteSection";
 import { getSessionRoutes } from "@/features/sessions/routeLink";
 import { canEditRoute, editScope, groupOf, publishBlockedByRoute, routePolicy } from "@/features/sessions/lifecycle";
@@ -25,6 +26,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   const compete = groupOf(s.category) === "compete";
   const policy = routePolicy(s.category);
   const routes = policy === "prohibited" ? null : await getSessionRoutes(s.id);
+  const geometry = s.venue_id ? (await getSessionGeometry(s.id)).geometry : null;
   const routeBlocked = publishBlockedByRoute(s.category, !!routes?.linked);
   return (
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
@@ -68,6 +70,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
           </>
         )}
       </section>
+      {geometry && <VenueGeometry geometry={geometry} provider={resolveMapProvider()} />}
       <p className="font-mono text-[11px] text-ash">{t("detail.created")} {formatInZone(s.created_at, "WIB")} · {t("detail.updated")} {formatInZone(s.updated_at, "WIB")}</p>
     </article>
   );

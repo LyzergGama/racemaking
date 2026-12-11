@@ -1,18 +1,18 @@
 import { getTranslations } from "next-intl/server";
 import { SectionHeader } from "@/components/ui";
 import { SessionForm } from "@/features/sessions/SessionForm";
-import { listTrackOptions } from "@/features/sessions/queries";
+import { listRideVenues, listTrackOptions } from "@/features/sessions/queries";
 import { resolveMapProvider } from "@/lib/map/provider";
 export const dynamic = "force-dynamic";
 export default async function CreatePage() {
   const t = await getTranslations("create");
-  const { options, failed } = await listTrackOptions();
+  const [{ options, failed }, { venues: rideVenues }] = await Promise.all([listTrackOptions(), listRideVenues()]);
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 md:p-8">
       <SectionHeader>{t("title")}</SectionHeader>
       <div className="stripe" aria-hidden />
       <p className="text-sm text-ash">{t("intro")}</p>
-      <SessionForm mode="create" provider={resolveMapProvider()} trackOptions={options} venuesFailed={failed} />
+      <SessionForm mode="create" provider={resolveMapProvider()} trackOptions={options} rideVenues={rideVenues} venuesFailed={failed} />
     </div>
   );
 }

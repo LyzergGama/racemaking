@@ -36,9 +36,21 @@ describe("parseCreateInput: RIDE", () => {
     expect(bad(parseCreateInput({ ...ride, lat: "51.5", lng: "-0.12" }, NOW))?.error).toBe("sessions.err.point"); // London
     expect(bad(parseCreateInput({ ...ride, lat: "abc" }, NOW))?.error).toBe("sessions.err.point");
   });
-  it("ignores a venue id sent with a RIDE session", () => {
-    const r = parseCreateInput({ ...ride, venueId: VENUE }, NOW);
-    expect(r.ok && r.data.venue_id).toBeNull();
+  it("a RIDE session may be held at a venue: venue id only, no private point, no residential claim, no track", () => {
+    const r = parseCreateInput({ ...ride, venueId: VENUE, trackId: "10000001-0000-4000-8000-000000000000" }, NOW);
+    expect(r.ok && r.data).toMatchObject({ venue_id: VENUE, track_configuration_id: null, meeting_point: null, residential_confirmed: false });
+  });
+  it("a RIDE venue needs no competitive input and an empty venue falls back to the map pin", () => {
+    const r = parseCreateInput({ ...ride, venueId: "" }, NOW);
+    expect(r.ok && r.data).toMatchObject({ venue_id: null, residential_confirmed: true });
+    expect(r.ok && r.data.meeting_point).toBe("SRID=4326;POINT(107.6191 -6.9175)");
+  });
+  it("rejects a malformed RIDE venue id instead of silently dropping it", () => {
+    expect(bad(parseCreateInput({ ...ride, venueId: "not-a-uuid" }, NOW))).toEqual({ error: "sessions.err.venueRequired", field: "venueId" });
+  });
+  it("a RIDE session at a venue still needs no pin and no residential confirmation", () => {
+    const { lat: _lat, lng: _lng, residential: _res, ...noPin } = ride; void _lat; void _lng; void _res;
+    expect(parseCreateInput({ ...noPin, venueId: VENUE }, NOW).ok).toBe(true);
   });
 });
 describe("parseCreateInput: COMPETE", () => {
@@ -52,7 +64,9 @@ describe("parseCreateInput: COMPETE", () => {
   });
   it("RIDE never carries a track configuration, even if one is submitted", () => {
     const r = parseCreateInput({ ...ride, trackId: TRACK, venueId: VENUE }, NOW);
-    expect(r.ok && r.data).toMatchObject({ venue_id: null, track_configuration_id: null });
+    expect(r.ok && r.data).toMatchObject({ venue_id: VENUE, track_configuration_id: null });
+    const r2 = parseCreateInput({ ...ride, trackId: TRACK }, NOW);
+    expect(r2.ok && r2.data).toMatchObject({ venue_id: null, track_configuration_id: null });
   });
   it("rejects a missing or malformed venue", () => {
     expect(bad(parseCreateInput({ ...track, venueId: "" }, NOW))?.error).toBe("sessions.err.venueRequired");

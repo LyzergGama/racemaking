@@ -1,3 +1,4 @@
+import { parseSessionGeometry, type SessionGeometry } from "./geometry";
 import { createClient } from "@/lib/supabase/server";
 import type { LngLat } from "@/lib/geo/ewkb";
 import { idSchema } from "./schema";
@@ -174,4 +175,21 @@ export async function listTrackOptions(): Promise<{ options: TrackOption[]; fail
     }
   }
   return { options, failed: false };
+}
+
+/** An approved venue a RIDE session may optionally be held at. Only the columns clients can already read; no authorization evidence or operator data. */
+export type RideVenueOption = { id: string; name: string; province: string };
+export async function listRideVenues(): Promise<{ venues: RideVenueOption[]; failed: boolean }> {
+  const { supabase } = await me();
+  const { data, error } = await supabase.from("approved_venues").select("id, name, province").eq("verification_status", "verified").order("name").limit(200);
+  if (error) return { venues: [], failed: true };
+  return { venues: (data ?? []).map((r: Row) => ({ id: String(r.id), name: String(r.name), province: String(r.province ?? "") })), failed: false };
+}
+
+/** Public-safe boundary and track layout of one session (get_session_venue_geometry). Null when there is nothing the viewer may see. */
+export async function getSessionGeometry(sessionId: string): Promise<{ geometry: SessionGeometry | null; failed: boolean }> {
+  const { supabase } = await me();
+  const { data, error } = await supabase.rpc("get_session_venue_geometry", { p_session_id: sessionId });
+  if (error) return { geometry: null, failed: true };
+  return { geometry: parseSessionGeometry(data), failed: false };
 }
