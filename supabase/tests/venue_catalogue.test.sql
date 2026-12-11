@@ -92,7 +92,13 @@ select is((select cardinality(disciplines) from public.venues where slug = 'admi
 select is((select created_by from public.venues where slug = 'admin-test-track'), 'a6aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'creation is attributed to the administrator');
 select is((select actor_id from public.venue_audit where action = 'created' and venue_id = (select id from public.venues where slug = 'admin-test-track')), 'a6aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid, 'the creation audit row names the administrator');
 select throws_ok($$select public.admin_create_venue('{"name":"admin test  TRACK"}'::jsonb)$$, '23505', null, 'duplicate name (case and spacing ignored) is rejected');
-select throws_ok($$select public.admin_create_venue('{"name":"PERTAMINA MANDALIKA INTERNATIONAL CIRCUIT"}'::jsonb)$$, '23505', null, 'a seeded name cannot be duplicated');
+select throws_ok(
+  format(
+    'select public.admin_create_venue(%L::jsonb)',
+    jsonb_build_object('name', (select name from public.venues where slug = 'mandalika'))::text
+  ),
+  '23505', null, 'a seeded name cannot be duplicated'
+);
 select lives_ok($$select public.admin_create_venue('{"name":"Admin-Test Track"}'::jsonb)$$, 'a different name with the same slug base is allowed');
 select is((select count(*)::int from public.venues where slug = 'admin-test-track-2'), 1, 'the slug gets a numeric suffix');
 select throws_ok($$select public.admin_create_venue('{"description":"no name"}'::jsonb)$$, '23514', 'name is required', 'a name is required');
@@ -106,7 +112,14 @@ select lives_ok($$select public.admin_update_venue((select id from public.venues
 select is((select count(*)::int from public.venue_audit where action = 'updated' and venue_id = (select id from public.venues where slug = 'admin-test-track') and changes ? 'city'), 1, 'the edit is audited with the changed field');
 select is((select count(*)::int from public.venue_audit where action = 'updated' and venue_id = (select id from public.venues where slug = 'admin-test-track') and changes ? 'name'), 0, 'unchanged fields are not listed');
 select throws_ok($$select public.admin_update_venue('00000000-0000-0000-0000-000000000000', '{"name":"Nope"}'::jsonb)$$, 'P0002', 'venue not found', 'editing a missing venue fails');
-select throws_ok($$select public.admin_update_venue((select id from public.venues where slug = 'admin-test-track-2'), '{"name":"PERTAMINA MANDALIKA INTERNATIONAL CIRCUIT"}'::jsonb)$$, '23505', null, 'renaming onto an existing name is rejected');
+select throws_ok(
+  format(
+    'select public.admin_update_venue(%L::uuid, %L::jsonb)',
+    (select id from public.venues where slug = 'admin-test-track-2'),
+    jsonb_build_object('name', (select name from public.venues where slug = 'mandalika'))::text
+  ),
+  '23505', null, 'renaming onto an existing name is rejected'
+);
 select throws_ok($$update public.venues set name = 'Direct' where slug = 'admin-test-track'$$, '42501', null, 'even an administrator cannot write the table directly');
 
 -- links
