@@ -17,6 +17,8 @@ create temp table m6c_baseline on commit drop as select
   (select count(*)::int from public.approved_venues where catalogue_venue_id is not null) as linked_count,
   (select count(*)::int from public.venues) as venue_count;
 grant select on m6c_baseline to authenticated;
+-- Pre-existing authorizations (e.g. Sentul Kecil) are legitimate data. Snapshot every row, with a content hash, BEFORE any fixture exists.
+create temp table m6c_pre_av on commit drop as select id, catalogue_venue_id, md5(a::text) as h from public.approved_venues a;
 
 insert into public.approved_venues (id, name, operator_name, location, province, permitted_event_types, is_closed_course, authorization_evidence_path, verification_status, last_verified_at, verified_by) values
  ('c6000001-0000-0000-0000-000000000000', 'C6 circuit', 'Op', 'SRID=4326;POINT(106.9 -6.5)', 'Jawa Barat', '{track_session,drag_event,track_day}', true, 'ev/1', 'verified', now(), 'c6aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
@@ -129,7 +131,18 @@ select pg_temp.m6c_force('public.venue_boundaries', 'venue_boundaries_guard', $q
 select pg_temp.m6c_force('public.track_configurations', 'track_configurations_guard', $q$update public.track_configurations set layout = extensions.st_geomfromtext('LINESTRING(0.02 0,0.025 0,0.025 0.003,0.02 0.003,0.02 0)', 4326), start_finish_line = extensions.st_geomfromtext('LINESTRING(0.0225 -0.0002,0.0225 0.0002)', 4326) where id = (select id from m6c_ids where k = 't:outside')$q$);
 
 -- ---------------------------------------------------------------- bridge: schema and privileges
-select is((select linked_count from m6c_baseline), 0, 'the migration links no existing approved venue by guesswork');
+-- Was: linked_count = 0 (assumes an empty database). Now: every link that already existed must be a REVIEWED authorization, judged on the row itself and the
+-- authorization rules, never on audit events: an unreviewed or guessed link fails. The requirement is taken from the executable M6-C spec in
+-- session_venue_authorization.test.sql (what admin_create_session_venue guarantees): verified, closed course, verified_by = an ADMINISTRATOR, a verification timestamp,
+-- non-blank evidence and operator name, competitive categories only. (The RPC function body itself has not been inspected; see HANDOVER 3.1.) Catalogue approval is a
+-- creation-time gate and may legitimately lapse later (suspension), so it is deliberately not re-asserted on existing rows here.
+select is((select count(*)::int from m6c_pre_av p join public.approved_venues a on a.id = p.id left join public.venues v on v.id = a.catalogue_venue_id
+  where p.catalogue_venue_id is not null
+    and not (v.id is not null and v.lifecycle_status <> 'archived' and a.verification_status = 'verified' and a.is_closed_course and a.last_verified_at is not null
+             and exists (select 1 from public.profiles pr where pr.id = a.verified_by and pr.role = 'admin')
+             and nullif(btrim(a.authorization_evidence_path), '') is not null and nullif(btrim(a.operator_name), '') is not null
+             and cardinality(a.permitted_event_types) > 0
+             and not exists (select 1 from unnest(a.permitted_event_types) t where public.session_group(t) <> 'compete'))), 0, 'every pre-existing catalogue link is a reviewed authorization: verified by an administrator, closed course, evidence and operator recorded, competitive categories only');
 select ok(not has_column_privilege('authenticated', 'public.approved_venues', 'catalogue_venue_id', 'select') and not has_column_privilege('anon', 'public.approved_venues', 'catalogue_venue_id', 'select'), 'the bridge column is not readable by clients');
 select ok(not has_function_privilege('authenticated', 'public.track_session_problem(uuid,uuid,public.session_category)', 'execute') and not has_function_privilege('anon', 'public.track_session_problem(uuid,uuid,public.session_category)', 'execute'), 'the eligibility function is not callable by clients');
 select ok(not has_function_privilege('anon', 'public.session_assert_track(uuid,uuid,public.session_category)', 'execute') and not has_function_privilege('anon', 'public.list_session_track_options(public.session_category)', 'execute'), 'anon cannot call the session track functions');
@@ -155,8 +168,8 @@ select throws_ok($$update public.approved_venues set catalogue_venue_id = (selec
 -- ---------------------------------------------------------------- eligible options for the form
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'c6bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
-select is((select array_agg(o_track_id order by o_track_id) from public.list_session_track_options('track_session')), (select array_agg(id order by id) from m6c_ids where k in ('t:circuit', 't:other')), 'track_session options are exactly the approved, valid, non-drag tracks');
-select is((select array_agg(o_track_id order by o_track_id) from public.list_session_track_options('drag_event')), (select array_agg(id order by id) from m6c_ids where k in ('t:drag')), 'drag_event options are only drag-racing tracks');
+select is((select array_agg(o_track_id order by o_track_id) from public.list_session_track_options('track_session') where o_track_id in (select id from m6c_ids)), (select array_agg(id order by id) from m6c_ids where k in ('t:circuit', 't:other')), 'track_session options are exactly the approved, valid, non-drag tracks');
+select is((select array_agg(o_track_id order by o_track_id) from public.list_session_track_options('drag_event') where o_track_id in (select id from m6c_ids)), (select array_agg(id order by id) from m6c_ids where k in ('t:drag')), 'drag_event options are only drag-racing tracks');
 select is((select count(*)::int from public.list_session_track_options('meet_up')) + (select count(*)::int from public.list_session_track_options('convoy')) + (select count(*)::int from public.list_session_track_options('community_event')), 0, 'RIDE categories have no track options');
 select ok((select bool_and(o_venue_name is not null and o_province is not null) from public.list_session_track_options('track_day')), 'options carry only venue name and province');
 
@@ -249,7 +262,8 @@ select is((select count(*)::int from jsonb_array_elements(public.sessions_in_bou
 select ok(not has_function_privilege('anon', 'public.session_venue_listable(uuid,public.session_category,uuid)', 'execute') and not has_function_privilege('authenticated', 'public.session_venue_listable(uuid,public.session_category,uuid)', 'execute'), 'the three-argument listability helper is not callable by clients');
 
 -- ---------------------------------------------------------------- existing data preserved
-select is((select count(*)::int from public.approved_venues where catalogue_venue_id is null) >= (select av_count from m6c_baseline), true, 'pre-existing approved venues are preserved and unlinked until an administrator links them');
+-- Was: unlinked_count >= baseline total (wrong as soon as one pre-existing row is linked). Now: every pre-existing row exists and is byte-identical, link included.
+select is((select count(*)::int from m6c_pre_av p join public.approved_venues a on a.id = p.id and md5(a::text) = p.h), (select count(*)::int from m6c_pre_av), 'every pre-existing approved venue (including any existing catalogue link) is preserved unchanged');
 select is((select count(*)::int from public.venues where slug not like 'm6c-%'), (select venue_count from m6c_baseline), 'no catalogue venue was deleted or added by the migration');
 
 select * from finish();

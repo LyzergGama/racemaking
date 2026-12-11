@@ -4,10 +4,14 @@ import { useTranslations } from "next-intl";
 import { Button, DataRow, StatusPill, TechLabel, VerificationBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import type { DiscoveryState } from "./discovery/controller";
+import type { VenueGeometryState } from "./discovery/useVenueGeometry";
+import { GeoSchematic } from "@/features/venues/GeoPreview";
+import { toPreviewData } from "@/features/sessions/geometry";
 import type { Spot } from "./discovery/spots";
 import { isCompeteCategory, type PublicSession } from "./discovery/types";
 
 type Props = {
+  venueGeometry?: VenueGeometryState;
   state: DiscoveryState;
   /** False when discovery cannot run (backend not configured, or the map is not up). */
   active: boolean;
@@ -20,7 +24,7 @@ type Props = {
 };
 
 /** The sheet next to (desktop) or under (phone) the map: status, the session list for the current viewport, and a safe public preview. Uses only fields sessions_in_bounds returns. */
-export function DiscoveryPanel({ state, active, spots, selectedSpotKey, selectedSessionId, onSelect, onBack, onRetry }: Props) {
+export function DiscoveryPanel({ venueGeometry, state, active, spots, selectedSpotKey, selectedSessionId, onSelect, onBack, onRetry }: Props) {
   const t = useTranslations("discovery");
   const m = useTranslations("map");
   const result = state.result;
@@ -60,7 +64,7 @@ export function DiscoveryPanel({ state, active, spots, selectedSpotKey, selected
           </div>
         )}
 
-        {active && result?.tier === "points" && selected && <SessionPreview session={selected} onBack={onBack} />}
+        {active && result?.tier === "points" && selected && <SessionPreview session={selected} onBack={onBack} geometry={venueGeometry} />}
         {active && result?.tier === "points" && !selected && list.length > 0 && (
           <>
             {selectedSpot && (
@@ -87,7 +91,7 @@ export function DiscoveryPanel({ state, active, spots, selectedSpotKey, selected
   );
 }
 
-function SessionPreview({ session: s, onBack }: { session: PublicSession; onBack: () => void }) {
+function SessionPreview({ session: s, onBack, geometry }: { session: PublicSession; onBack: () => void; geometry?: VenueGeometryState }) {
   const t = useTranslations("discovery");
   return (
     <article aria-label={t("previewLabel")} className="space-y-2">
@@ -104,6 +108,16 @@ function SessionPreview({ session: s, onBack }: { session: PublicSession; onBack
         <DataRow k={t("rowCapacity")} v={String(s.capacity)} />
         <DataRow k={t("rowPlace")} v={s.venueName ?? t("approxArea")} />
       </div>
+      {s.venueId && geometry?.status === "loading" && <p role="status" className="text-xs text-ash">{t("geometryLoading")}</p>}
+      {s.venueId && geometry?.status === "ready" && geometry.geometry && (
+        <div className="space-y-1" aria-label={t("geometryTitle")}>
+          <TechLabel>{t("geometryTitle")}</TechLabel>
+          <GeoSchematic data={toPreviewData(geometry.geometry)} />
+          {geometry.geometry.track && <p className="font-mono text-xs text-ash">{geometry.geometry.track.name}{geometry.geometry.track.lengthM ? ` · ${(geometry.geometry.track.lengthM / 1000).toFixed(2)} km` : ""}</p>}
+          <p className="text-xs text-ash">{t("geometryNote")}</p>
+        </div>
+      )}
+      {s.venueId && geometry?.status === "error" && <p role="status" className="text-xs text-ash">{t("geometryError")}</p>}
       <p className="text-xs text-ash">{isCompeteCategory(s.category) ? t("noteVenue") : t("noteApprox")}</p>
     </article>
   );

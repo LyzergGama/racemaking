@@ -12,12 +12,12 @@ import { AreaField, Section, SelectField, TextField } from "./controls";
 import { MeetingPointPicker } from "./MeetingPointPicker";
 import { ScheduleFields, type Schedule } from "./ScheduleFields";
 import { COMPETE_CATEGORIES, RIDE_CATEGORIES, groupOf, type SessionCategory, type SessionGroup } from "./lifecycle";
-import type { OwnerSession, TrackOption } from "./queries";
+import type { OwnerSession, RideVenueOption, TrackOption } from "./queries";
 import { LIMITS, parseCreateInput, parseEditInput, parseLatLng } from "./schema";
 import { trackLabel, tracksFor } from "./tracks";
 
 type Props =
-  | { mode: "create"; provider: MapProviderConfig | null; trackOptions: TrackOption[]; venuesFailed: boolean }
+  | { mode: "create"; provider: MapProviderConfig | null; trackOptions: TrackOption[]; rideVenues?: RideVenueOption[]; venuesFailed: boolean }
   | { mode: "edit"; provider: MapProviderConfig | null; session: OwnerSession; scope: "full" | "wording" };
 
 const DEFAULT_ZONE: ZoneCode = "WIB";
@@ -132,6 +132,16 @@ export function SessionForm(props: Props) {
           </Section>
         ) : (
           <Section title={c("meeting")}>
+            {(props.mode === "create" && (props.rideVenues?.length ?? 0) > 0) && (
+              <>
+                <SelectField id="venueId" name="venueId" label={c("fRideVenue")} value={f.venueId} onChange={(e) => set("venueId", e.target.value)} error={err("venueId")} hint={c("rideVenueHint")}>
+                  <option value="">{c("noRideVenue")}</option>
+                  {props.rideVenues!.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.province}</option>)}
+                </SelectField>
+                {f.venueId && <p role="note" className="border border-line p-3 text-xs text-ash">{c("rideVenueNote")}</p>}
+              </>
+            )}
+            {!f.venueId && (<>
             <p className="text-sm text-ash">{c("meetingHelp")}</p>
             <MeetingPointPicker provider={props.provider} label={c("mapLabel")} value={point}
               onChange={(p) => { setF((s) => ({ ...s, lat: String(p.lat), lng: String(p.lng) })); setClient({}); }} />
@@ -147,6 +157,7 @@ export function SessionForm(props: Props) {
                 aria-invalid={err("residential") ? true : undefined} aria-describedby={err("residential") ? "residential-d" : undefined} />
               <span className="text-sm">{c("residential")}{err("residential") && <span id="residential-d" className="block text-xs text-signal">{err("residential")}</span>}</span>
             </label>
+                      </>)}
           </Section>
         )
       )}

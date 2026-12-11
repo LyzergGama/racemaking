@@ -10,6 +10,8 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { DiscoveryFilters } from "./DiscoveryFilters";
 import { DiscoveryMarkersLayer } from "./DiscoveryMarkersLayer";
 import { DiscoveryPanel } from "./DiscoveryPanel";
+import { VenueGeometryOverlay } from "./VenueGeometryOverlay";
+import { useVenueGeometry } from "./discovery/useVenueGeometry";
 import { groupIntoSpots } from "./discovery/spots";
 import { activeFilterCount, NO_FILTERS, type DiscoveryFilters as Filters, type PublicSession } from "./discovery/types";
 import type { MapStatus } from "./discovery/mapStatus";
@@ -31,6 +33,9 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const active = backendConfigured && map !== null;
   const { state, retry } = useDiscovery(map, filters, backendConfigured);
   const spots = useMemo(() => (state.result?.tier === "points" ? groupIntoSpots(state.result.sessions) : []), [state.result]);
+
+  const selectedVenueSession = useMemo(() => spots.flatMap((p) => p.sessions).find((x) => x.id === selectedSessionId && x.venueId) ?? null, [spots, selectedSessionId]);
+  const venueGeometry = useVenueGeometry(selectedVenueSession?.id ?? null, backendConfigured);
 
   const onReady = useCallback((m: MapLibreMap) => {
     setMap(m);
@@ -102,7 +107,9 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
           <Button type="button" className="mt-3" onClick={retryMap}>{t("map.retry")}</Button>
         </div>
       )}
+      <VenueGeometryOverlay map={map} geometry={venueGeometry.geometry} />
       <DiscoveryPanel
+        venueGeometry={venueGeometry}
         state={state}
         active={active}
         spots={spots}

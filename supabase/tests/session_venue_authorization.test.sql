@@ -4,7 +4,7 @@
 -- Fixtures use only the supported admin RPCs (catalogue, boundary, track), in the order an administrator would. No trigger is bypassed.
 
 begin;
-select plan(74);
+select plan(76);
 
 insert into auth.users (id, raw_user_meta_data) values
  ('5a000001-0000-0000-0000-000000000001', '{"username":"sv_admin"}'),
@@ -16,6 +16,11 @@ update public.profiles set role = 'admin' where id = '5a000001-0000-0000-0000-00
 insert into public.approved_venues (id, name, operator_name, location, province, permitted_event_types, is_closed_course, authorization_evidence_path, verification_status, last_verified_at, verified_by)
 values ('5a0000ff-0000-0000-0000-0000000000ff', 'SV pre-existing', 'Op', 'SRID=4326;POINT(106.9 -6.5)', 'Jawa Barat', '{track_session}', true, 'ev/pre', 'verified', now(), '5a000001-0000-0000-0000-000000000001');
 create temp table sv_pre on commit drop as select md5(a::text) as h from public.approved_venues a where id = '5a0000ff-0000-0000-0000-0000000000ff';
+-- Legitimate pre-existing authorizations (e.g. Sentul Kecil) must survive untouched. Snapshot them BEFORE any fixture exists and assert deltas, never absolutes.
+create temp table sv_pre_av on commit drop as select id, catalogue_venue_id, md5(a::text) as h from public.approved_venues a;
+create temp table sv_pre_cnt on commit drop as select count(*)::int as linked from public.approved_venues where catalogue_venue_id is not null;
+create temp table sv_pre_opts (c text, v uuid, t uuid);
+grant select on sv_pre_av, sv_pre_cnt to authenticated; grant select, insert on sv_pre_opts to authenticated;
 
 create temp table sv_ids (k text primary key, id uuid not null);
 grant select, insert on sv_ids to authenticated; grant select on sv_ids to anon;
@@ -106,10 +111,14 @@ create temp table sv_cat on commit drop as
   union all select 't:' || t.slug, md5(t::text) from public.track_configurations t where t.slug like 'sv-%';
 
 -- ---------------------------------------------------------------- starting state reproduces the reported defect
-select is((select count(*)::int from public.approved_venues where catalogue_venue_id is not null), 0, 'repro: no approved venue is linked to the catalogue');
+select is((select count(*)::int from public.approved_venues where catalogue_venue_id is not null), (select linked from sv_pre_cnt), 'repro: no fixture catalogue venue is linked yet (only pre-existing links exist)');
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '5a000002-0000-0000-0000-000000000002', true);
-select is((select count(*)::int from public.list_session_track_options('track_session')), 0, 'repro: an approved, bounded, tracked catalogue venue offers NO COMPETE option until it is authorized');
+-- Record what the pre-existing authorized venues already offer (no fixture exists yet, so this is exactly the pre-existing set).
+insert into sv_pre_opts select 'track_session', o_approved_venue_id, o_track_id from public.list_session_track_options('track_session');
+insert into sv_pre_opts select 'track_day', o_approved_venue_id, o_track_id from public.list_session_track_options('track_day');
+insert into sv_pre_opts select 'drag_event', o_approved_venue_id, o_track_id from public.list_session_track_options('drag_event');
+select is((select count(*)::int from public.list_session_track_options('track_session') where o_track_id in (select id from sv_ids)), 0, 'repro: an approved, bounded, tracked catalogue venue offers NO COMPETE option until it is authorized');
 reset role;
 
 -- ---------------------------------------------------------------- privileges and structure
@@ -133,7 +142,7 @@ reset role;
 set local role anon;
 select throws_ok($$select public.admin_create_session_venue(gen_random_uuid(), 'Op', 'ev', array['track_session']::public.session_category[])$$, '42501', null, 'anon is refused at the privilege level');
 reset role;
-select is((select count(*)::int from public.approved_venues where catalogue_venue_id is not null), 0, 'refused callers created nothing');
+select is((select count(*)::int from public.approved_venues where catalogue_venue_id is not null), (select linked from sv_pre_cnt), 'refused callers created nothing');
 
 -- ---------------------------------------------------------------- refusals (each runs as the administrator)
 set local role authenticated;
@@ -159,7 +168,7 @@ select throws_ilike($$select public.admin_create_session_venue((select id from s
 select throws_ilike($$select public.admin_create_session_venue((select id from sv_ids where k = 'v:main'), 'Op', 'ev', array['track_session']::public.session_category[], null, null, 0, 0)$$, '%inside the approved venue boundary%', 'a location outside the boundary is refused');
 select throws_ilike($$select public.admin_create_session_venue((select id from sv_ids where k = 'v:main'), 'Op', 'ev', array['track_session']::public.session_category[], null, null, 95, 106.9)$$, '%out of range%', 'out-of-range coordinates are refused');
 reset role;
-select is((select count(*)::int from public.approved_venues where catalogue_venue_id is not null), 0, 'every refusal rolled back: nothing was created');
+select is((select count(*)::int from public.approved_venues where catalogue_venue_id is not null), (select linked from sv_pre_cnt), 'every refusal rolled back: nothing was created');
 
 -- ---------------------------------------------------------------- the repair: Sentul-Kecil-like creation
 set local role authenticated;
@@ -178,6 +187,8 @@ select is((select count(*)::int from sv_cat c where c.h <> coalesce((select md5(
 select is((select lifecycle_status::text from public.track_configurations where slug = 'sv-main-archived'), 'archived', 'the archived track configuration is still archived');
 select is((select lifecycle_status::text from public.track_configurations where slug = 'sv-main-draft'), 'draft', 'the draft track configuration is still a draft');
 select is((select md5(a::text) from public.approved_venues a where id = '5a0000ff-0000-0000-0000-0000000000ff'), (select h from sv_pre), 'a pre-existing approved venue is untouched');
+-- NEW: every pre-existing approved venue (e.g. Sentul Kecil, with its link and permitted types) is byte-identical after the workflow ran.
+select is((select count(*)::int from sv_pre_av p join public.approved_venues a on a.id = p.id and md5(a::text) = p.h), (select count(*)::int from sv_pre_av), 'every pre-existing approved venue, including any existing catalogue link, is unchanged by the workflow');
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '5a000001-0000-0000-0000-000000000001', true);
 select throws_ok($$select public.admin_create_session_venue((select id from sv_ids where k = 'v:main'), 'Other Op', 'ev2', array['track_session']::public.session_category[])$$, '23505', null, 'a second authorization for the same catalogue venue is refused');
@@ -201,7 +212,21 @@ select is((select count(*)::int from public.list_session_track_options('drag_eve
 select is((select array_agg(o_track_id order by o_track_id) from public.list_session_track_options('drag_event') where o_approved_venue_id = (select id from sv_ids where k = 'av:both')), array[(select id from sv_ids where k = 't:both drag')], 'drag_event offers only the drag-racing track');
 select is((select count(*)::int from public.list_session_track_options('track_session') where o_approved_venue_id = (select id from sv_ids where k = 'av:both') and o_track_id = (select id from sv_ids where k = 't:both drag')), 0, 'track_session never offers the drag-racing track');
 select is((select count(*)::int from public.list_session_track_options('meet_up')) + (select count(*)::int from public.list_session_track_options('convoy')), 0, 'RIDE categories still have no options');
-select ok((select bool_and(o_approved_venue_id = (select id from sv_ids where k = 'av:main') or o_approved_venue_id = (select id from sv_ids where k = 'av:both') or o_approved_venue_id = '5a0000ff-0000-0000-0000-0000000000ff') from public.list_session_track_options('track_session')), 'no option comes from an unauthorized venue');
+-- Fixture tracks may only be offered at the two venues authorized above; every other option must come from an authorization that already existed (linked) before this test.
+select ok((select coalesce(bool_and(case when o_track_id in (select id from sv_ids) then o_approved_venue_id in ((select id from sv_ids where k = 'av:main'), (select id from sv_ids where k = 'av:both')) else o_approved_venue_id in (select id from sv_pre_av where catalogue_venue_id is not null) end), true) from public.list_session_track_options('track_session')), 'no option comes from an unauthorized venue');
+-- NEW: the pre-existing authorized venues still offer exactly what they offered before the fixtures, for both categories they permit.
+-- Compared as a MULTISET (rows grouped with their count), so a duplicated or dropped row is detected even if list_session_track_options does not guarantee unique rows
+-- (its definition has not been inspected; the older exact-array assertions above already rely on uniqueness implicitly).
+select is((select count(*)::int from
+    (select c, v, t, count(*)::int as n from sv_pre_opts group by c, v, t) before_set
+    full join (select c, v, t, count(*)::int as n from (
+        select 'track_session' as c, o_approved_venue_id as v, o_track_id as t from public.list_session_track_options('track_session') where o_track_id not in (select id from sv_ids)
+        union all
+        select 'track_day', o_approved_venue_id, o_track_id from public.list_session_track_options('track_day') where o_track_id not in (select id from sv_ids)
+        union all
+        select 'drag_event', o_approved_venue_id, o_track_id from public.list_session_track_options('drag_event') where o_track_id not in (select id from sv_ids)) cur group by c, v, t) after_set
+    using (c, v, t)
+  where before_set.n is distinct from after_set.n), 0, 'pre-existing authorized venues still offer exactly the options they offered before (none gained, none lost, no duplicate-count change)');
 select is((select count(*)::int from public.list_session_track_options('track_session') where o_approved_venue_id = '5a0000ff-0000-0000-0000-0000000000ff'), 0, 'the unlinked pre-existing venue is still not offered (no automatic linking happened)');
 
 -- ---------------------------------------------------------------- the offered ids create a real session, which publishes and is discoverable

@@ -85,7 +85,11 @@
     "noteApprox": "Titik di peta adalah pusat area, bukan lokasi pertemuan sebenarnya.",
     "markerCell": "{n} sesi di area ini. Perbesar peta.",
     "markerStack": "{n} sesi di lokasi ini. Lihat daftar.",
-    "markerSingle": "{category}. Lihat pratinjau."
+    "markerSingle": "{category}. Lihat pratinjau.",
+    "geometryTitle": "Batas venue dan layout lintasan",
+    "geometryLoading": "Memuat geometri venue…",
+    "geometryError": "Geometri venue tidak dapat dimuat.",
+    "geometryNote": "Digambar dari data venue yang disetujui dan terverifikasi. Hanya untuk informasi: bukan izin jalan umum."
   },
   "sessions": {
     "title": "Sesi saya",
@@ -229,7 +233,17 @@
       "routeStatus": "Status sesi saat ini tidak mengizinkan perubahan rute.",
       "routeTaken": "Sesi ini sudah memiliki rute."
     },
-    "listTz": "Waktu di daftar ditampilkan dalam WIB."
+    "listTz": "Waktu di daftar ditampilkan dalam WIB.",
+    "geometry": {
+      "title": "Venue dan layout lintasan",
+      "track": "Konfigurasi lintasan",
+      "layoutKind": "Jenis layout",
+      "direction": "Arah putaran",
+      "length": "Panjang",
+      "source": "Sumber: geometri venue yang disetujui dan terverifikasi",
+      "noteTrack": "Layout dan garis start/finis digambar persis seperti yang tersimpan dan telah divalidasi di dalam batas venue. Ini informasi, bukan izin balap di jalan umum.",
+      "noteBoundary": "Batas wilayah venue yang disetujui dan terverifikasi. Sesi RIDE tidak membutuhkan konfigurasi lintasan."
+    }
   },
   "chats": {
     "title": "Obrolan",
@@ -310,7 +324,11 @@
     "submit": "Simpan sebagai draf",
     "saving": "Menyimpan…",
     "cancel": "Batal",
-    "counter": "{n}/{max}"
+    "counter": "{n}/{max}",
+    "fRideVenue": "Venue (opsional)",
+    "noRideVenue": "Tanpa venue: pilih titik di peta",
+    "rideVenueHint": "Venue terverifikasi dipakai sebagai lokasi publik. Tidak perlu titik di peta dan tidak ada izin kompetisi yang dibutuhkan.",
+    "rideVenueNote": "Sesi RIDE di venue memakai titik publik venue. Titik pertemuan pribadi tidak disimpan."
   },
   "system": {
     "notFound": "Halaman tidak ditemukan",

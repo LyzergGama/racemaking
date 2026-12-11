@@ -47,6 +47,27 @@ describe("create form", () => {
     expect(screen.getByRole("button", { name: "Simpan sebagai draf" })).toBeTruthy();
     expect(screen.queryByText(/Publikasikan/)).toBeNull(); // creating never offers or implies publishing
   });
+  it("RIDE: venue is optional; choosing one hides the private pin and residential claim, and COMPETE tracks never appear", async () => {
+    const u = userEvent.setup();
+    const rideVenues = [{ id: "00000001-0000-4000-8000-000000000000", name: "Sirkuit A", province: "Jawa Barat" }];
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} rideVenues={rideVenues} venuesFailed={false} />);
+    const sel = screen.getByLabelText(/Venue \(opsional\)/) as HTMLSelectElement;
+    expect(sel.value).toBe(""); expect(sel.required).toBe(false);
+    expect(screen.getByTestId("map-picker")).toBeTruthy();
+    expect(within(sel).getAllByRole("option").map((o) => (o as HTMLOptionElement).value)).toEqual(["", rideVenues[0].id]);
+    await u.selectOptions(sel, rideVenues[0].id);
+    expect(screen.queryByTestId("map-picker")).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /bukan lokasi tempat tinggal/ })).toBeNull();
+    expect(document.querySelector('input[name="lat"]')).toBeNull();
+    expect(screen.queryByLabelText(/Venue dan konfigurasi trek/)).toBeNull();
+    await u.selectOptions(sel, "");
+    expect(screen.getByTestId("map-picker")).toBeTruthy();
+  });
+  it("RIDE without any listed venue shows no venue select (pin only, as before)", () => {
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} rideVenues={[]} venuesFailed={false} />);
+    expect(screen.queryByLabelText(/Venue \(opsional\)/)).toBeNull();
+    expect(screen.getByTestId("map-picker")).toBeTruthy();
+  });
   it("RIDE offers only RIDE categories", () => {
     wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     const opts = within(screen.getByLabelText("Kategori")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);

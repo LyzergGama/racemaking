@@ -72,6 +72,12 @@ export function parseCreateInput(raw: Raw, now: number): Ok<CreateInput> | Parse
     if (!z.uuid().safeParse(raw.trackId).success) return fail("sessions.err.trackRequired", "trackId");
     return { ok: true, data: { ...base, area_label: null, venue_id: raw.venueId, track_configuration_id: raw.trackId, meeting_point: null, residential_confirmed: false } };
   }
+  // RIDE: a venue is optional and never needs a track configuration or competitive authorization. With a venue the database uses the venue's public
+  // point; without one, the owner's pin is required exactly as before (private point, residential confirmation).
+  if (raw.venueId !== undefined && raw.venueId !== "") {
+    if (!z.uuid().safeParse(raw.venueId).success) return fail("sessions.err.venueRequired", "venueId");
+    return { ok: true, data: { ...base, venue_id: raw.venueId, track_configuration_id: null, meeting_point: null, residential_confirmed: false } };
+  }
   const pt = parseLatLng(raw.lat, raw.lng);
   if (!pt) return fail("sessions.err.point", "lat");
   if (raw.residential !== "on") return fail("sessions.err.residential", "residential");
