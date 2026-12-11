@@ -1,0 +1,45 @@
+{
+  "admin": {
+    "venues": {
+      "authorization": {
+        "title": "Otorisasi sesi kompetitif",
+        "loadFailed": "Status otorisasi sesi tidak dapat dimuat. Muat ulang halaman.",
+        "rule": "Persetujuan katalog dan otorisasi sesi adalah dua keputusan terpisah. Menyetujui venue di katalog tidak mengizinkan sesi apa pun. Otorisasi ini yang membuat venue muncul di formulir sesi kompetitif, dan hanya jika ada konfigurasi lintasan yang disetujui dan terverifikasi dengan disiplin yang cocok.",
+        "status": { "pending": "Otorisasi tertunda", "verified": "Venue diotorisasi untuk sesi kompetitif", "suspended": "Otorisasi ditangguhkan" },
+        "options": "Pilihan yang ditampilkan di formulir",
+        "noOptions": "Otorisasi ada, tetapi belum ada pilihan lintasan yang memenuhi syarat. Periksa alasan di bawah.",
+        "archived": "Venue diarsipkan dan tidak dapat diotorisasi.",
+        "needVenue": "Venue katalog harus berstatus Disetujui dan Terverifikasi.",
+        "needBoundary": "Batas venue harus berstatus Disetujui dan Terverifikasi.",
+        "operator": "Nama operator",
+        "contact": "Kontak operator (opsional, hanya admin)",
+        "evidence": "Referensi bukti otorisasi",
+        "evidenceHint": "Wajib. Tautan atau kode dokumen izin dari operator; tidak ditampilkan ke publik.",
+        "province": "Provinsi (opsional)",
+        "provinceHint": "Kosong = memakai provinsi venue katalog.",
+        "categories": "Kategori yang diizinkan",
+        "lat": "Lintang titik venue (opsional)",
+        "lng": "Bujur titik venue (opsional)",
+        "locationHint": "Kosong = titik di dalam batas venue yang disetujui. Titik harus berada di dalam batas tersebut.",
+        "note": "Catatan (opsional)",
+        "submit": "Otorisasi untuk sesi kompetitif",
+        "done": "Venue diotorisasi. Opsi lintasan kini muncul di formulir sesi.",
+        "err": {
+          "operator": "Nama operator wajib diisi (maks. 120 karakter).",
+          "evidence": "Referensi bukti wajib diisi (maks. 500 karakter).",
+          "categoryNone": "Pilih minimal satu kategori kompetitif.",
+          "category": "Hanya kategori kompetitif yang dapat diotorisasi.",
+          "province": "Provinsi terlalu panjang (maks. 80 karakter).",
+          "contact": "Kontak terlalu panjang (maks. 200 karakter).",
+          "note": "Catatan terlalu panjang (maks. 500 karakter).",
+          "duplicate": "Venue katalog ini sudah memiliki otorisasi sesi.",
+          "venueNotReady": "Venue katalog harus Disetujui dan Terverifikasi lebih dulu.",
+          "boundaryNotReady": "Batas venue harus Disetujui dan Terverifikasi lebih dulu.",
+          "outside": "Titik venue harus berada di dalam batas venue yang disetujui.",
+          "noTrack": "Tidak ada konfigurasi lintasan yang disetujui dan terverifikasi dengan disiplin yang cocok untuk salah satu kategori terpilih.",
+          "noOption": "Otorisasi ini tidak akan menghasilkan pilihan lintasan yang memenuhi syarat, sehingga dibatalkan."
+        }
+      }
+    }
+  }
+}

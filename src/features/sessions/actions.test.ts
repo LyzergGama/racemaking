@@ -39,6 +39,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { cancelSession, createSessionDraft, deleteDraft, publishSession, updateSession } from "./actions";
 
 const ID = "5b1c3c52-0a41-4c3e-9d52-1c1c1c1c1c1c";
+const TRACK = "7a1c3c52-0a41-4c3e-9d52-2c2c2c2c2c2c";
 const fd = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const future = () => { const d = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10); return { startDate: d, startTime: "08:00", endDate: d, endTime: "11:00", tz: "WIB" }; };
 const ride = () => ({ category: "meet_up", title: "Ride", description: "", requirements: "", capacity: "20", vehicleKind: "", areaLabel: "Bandung", destinationLabel: "", lat: "-6.9", lng: "107.6", residential: "on", ...future() });
@@ -57,9 +58,17 @@ describe("createSessionDraft", () => {
     expect(ins.args).not.toHaveProperty("public_location");
     expect(calls.some((c) => c.op === "rpc")).toBe(false); // no transition_session call: publishing is a separate action
   });
-  it("COMPETE sends the venue and no point", async () => {
-    await expect(createSessionDraft(empty, fd({ ...ride(), category: "track_session", venueId: ID }))).rejects.toMatchObject({ to: "/sessions/s1" });
-    expect(calls.find((c) => c.op === "insert")!.args).toMatchObject({ venue_id: ID, meeting_point: null });
+  it("COMPETE sends the venue, its track configuration and no point", async () => {
+    await expect(createSessionDraft(empty, fd({ ...ride(), category: "track_session", venueId: ID, trackId: TRACK }))).rejects.toMatchObject({ to: "/sessions/s1" });
+    expect(calls.find((c) => c.op === "insert")!.args).toMatchObject({ venue_id: ID, track_configuration_id: TRACK, meeting_point: null });
+  });
+  it("COMPETE without a track configuration writes nothing", async () => {
+    expect(await createSessionDraft(empty, fd({ ...ride(), category: "drag_event", venueId: ID }))).toEqual({ error: "sessions.err.trackRequired", field: "trackId" });
+    expect(writes()).toHaveLength(0);
+  });
+  it("maps a track-configuration rejection from the database to its own message key", async () => {
+    result = { data: null, error: { code: "23514", message: "the track configuration is not approved and verified" } };
+    expect(await createSessionDraft(empty, fd({ ...ride(), category: "track_session", venueId: ID, trackId: TRACK }))).toEqual({ error: "sessions.err.track" });
   });
   it("returns a field error and writes nothing when validation fails", async () => {
     const r = await createSessionDraft(empty, fd({ ...ride(), title: "" }));
@@ -68,7 +77,7 @@ describe("createSessionDraft", () => {
   });
   it("maps a database rejection to a message key", async () => {
     result = { data: null, error: { code: "23514", message: "venue is not an approved closed course for this category" } };
-    expect(await createSessionDraft(empty, fd({ ...ride(), category: "drag_event", venueId: ID }))).toEqual({ error: "sessions.err.venue" });
+    expect(await createSessionDraft(empty, fd({ ...ride(), category: "drag_event", venueId: ID, trackId: TRACK }))).toEqual({ error: "sessions.err.venue" });
   });
   it("redirects an anonymous caller to login before touching the database", async () => {
     user = null;

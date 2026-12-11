@@ -8,8 +8,8 @@ update public.profiles set role = 'moderator' where id = 'a6cccccc-cccc-cccc-ccc
 
 -- Seed: 19 candidates, name only, DRAFT + UNVERIFIED, nothing invented
 select is((select count(*)::int from public.venues where slug in ('mandalika','sentul-besar','sentul-karting','mijen','boyolali','gelora-bung-tomo','gery-mang','bukit-peusar','cibatu','manggul','zabaq','skyland','balipat','marido','taman-pasir-panjang-indah','kalan','puncak-mario','fregeb-waninggap-sai-gau-tak','sentul-drag')), 19, 'all 19 candidates are seeded');
-select is((select count(*)::int from public.venues where created_by is null and lifecycle_status = 'draft' and verification_status = 'unverified' and reference_lat is null and reference_lng is null and venue_type is null and country is null and province is null and city is null and address is null and description is null and cardinality(disciplines) = 0 and cardinality(alternative_names) = 0 and verified_by is null and verified_at is null), 19, 'seeds are DRAFT + UNVERIFIED with every unknown field NULL');
-select is((select count(*)::int from public.venue_links l join public.venues v on v.id = l.venue_id where v.created_by is null), 0, 'seeds carry no invented sources or links');
+select is((select count(*)::int from public.venues where created_by is null and lifecycle_status = 'draft' and verification_status = 'unverified' and reference_lat is null and reference_lng is null and venue_type is null and country is null and province is null and city is null and address is null and description is null and cardinality(disciplines) = 0 and cardinality(alternative_names) = 0 and verified_by is null and verified_at is null), 19, 'unreviewed seeds are DRAFT + UNVERIFIED with every unknown field NULL');
+select is((select count(*)::int from public.venue_links l join public.venues v on v.id = l.venue_id where v.created_by is null and v.verification_status = 'unverified'), 0, 'unverified seeds carry no invented sources or links');
 select is((select count(distinct name)::int from public.venues where slug in ('sentul-besar','sentul-karting','sentul-drag')), 3, 'the three Sentul facilities are three separate venues');
 select is((select count(*)::int from public.venue_audit a join public.venues v on v.id = a.venue_id where v.created_by is null and a.action = 'created' and a.actor_id is null), 19, 'each seed has exactly one creation audit row');
 update public.venues set province = 'Edited by hand' where slug = 'sentul-besar';
@@ -77,7 +77,7 @@ select lives_ok($$select public.admin_update_venue((select id from public.venues
 select is((select count(*)::int from public.venue_audit where action = 'updated' and venue_id = (select id from public.venues where slug = 'admin-test-track') and changes ? 'city'), 1, 'the edit is audited with the changed field');
 select is((select count(*)::int from public.venue_audit where action = 'updated' and venue_id = (select id from public.venues where slug = 'admin-test-track') and changes ? 'name'), 0, 'unchanged fields are not listed');
 select throws_ok($$select public.admin_update_venue('00000000-0000-0000-0000-000000000000', '{"name":"Nope"}'::jsonb)$$, 'P0002', 'venue not found', 'editing a missing venue fails');
-select throws_ok($$select public.admin_update_venue((select id from public.venues where slug = 'admin-test-track-2'), '{"name":"mandalika"}'::jsonb)$$, '23505', null, 'renaming onto an existing name is rejected');
+select throws_ok($$select public.admin_update_venue((select id from public.venues where slug = 'admin-test-track-2'), '{"name":"MANDALIKA"}'::jsonb)$$, '23505', null, 'renaming onto an existing name is rejected');
 select throws_ok($$update public.venues set name = 'Direct' where slug = 'admin-test-track'$$, '42501', null, 'even an administrator cannot write the table directly');
 
 -- links

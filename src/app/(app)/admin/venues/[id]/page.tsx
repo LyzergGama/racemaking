@@ -7,6 +7,8 @@ import { getVenue } from "@/features/venues/queries";
 import { GeoMap } from "@/features/venues/GeoPreview";
 import { Blockers, GeoAuditList, GeoLifecycleActions, GeoLinksPanel, GeoVerificationPanel } from "@/features/venues/GeoPanels";
 import { getGeometryAudit, getVenueGeometry } from "@/features/venues/geometry-queries";
+import { getSessionAuthorization } from "@/features/venues/authorization-queries";
+import { SessionAuthorizationPanel } from "@/features/venues/SessionAuthorizationPanel";
 import { resolveMapProvider } from "@/lib/map/provider";
 import { LifecycleActions, LinksPanel, VerificationPanel } from "@/features/venues/VenueActions";
 import { formatInZone } from "@/lib/time/zones";
@@ -14,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function VenueDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const t = await getTranslations("admin.venues");
-  const [{ venue: v, failed }, geo, gaudit] = await Promise.all([getVenue(id), getVenueGeometry(id), getGeometryAudit(id)]);
+  const [{ venue: v, failed }, geo, gaudit, sauth] = await Promise.all([getVenue(id), getVenueGeometry(id), getGeometryAudit(id), getSessionAuthorization(id)]);
   if (failed || geo.failed || gaudit.failed) throw new Error("venue load failed");
   if (!v) return <div className="mx-auto max-w-xl p-8"><EmptyState title={t("detail.notFound")} hint={t("detail.notFoundHint")} /><Link href="/admin/venues" className="mt-4 inline-block text-signal">{t("back")}</Link></div>;
   const unknown = t("unknown");
@@ -74,6 +76,9 @@ export default async function VenueDetail({ params }: { params: Promise<{ id: st
               <Link href={`/admin/venues/${v.id}/tracks/${k.id}`} className="inline-flex min-h-11 items-center border border-line px-4 font-display text-lg">{t("geo.tracks.open")}</Link>
             </li>))}</ul>)}
         {v.lifecycle_status !== "archived" && <Link href={`/admin/venues/${v.id}/tracks/new`} className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg text-signal">{t("geo.tracks.add")}</Link>}
+      </section>
+      <section aria-label={t("authorization.title")} className="space-y-2"><h2 className="font-display text-2xl">{t("authorization.title")}</h2>
+        {sauth.failed || !sauth.data ? <p role="alert" className="border border-signal p-3 text-sm">{t("authorization.loadFailed")}</p> : <SessionAuthorizationPanel venueId={v.id} data={sauth.data} archived={v.lifecycle_status === "archived"} />}
       </section>
       <section className="space-y-2"><h2 className="font-display text-2xl">{t("geo.audit.title")}</h2><GeoAuditList entries={gaudit.entries} trackNames={Object.fromEntries(geo.tracks.map((k) => [k.id, k.name]))} /></section>
       <section className="space-y-2"><h2 className="font-display text-2xl">{t("verify.title")}</h2>

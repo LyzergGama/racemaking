@@ -10,6 +10,62 @@ update public.profiles set role = 'admin' where id = 'dddddddd-dddd-dddd-dddd-dd
 insert into public.approved_venues (id, name, operator_name, location, province, permitted_event_types, is_closed_course, authorization_evidence_path, verification_status, last_verified_at, verified_by) values
  ('00000d01-0000-0000-0000-000000000000', 'D circuit', 'Op', 'SRID=4326;POINT(106.9 -6.5)', 'Jawa Barat', '{track_session}', true, 'ev/1', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
  ('00000d02-0000-0000-0000-000000000000', 'D suspended circuit', 'Op', 'SRID=4326;POINT(106.95 -6.55)', 'Jawa Barat', '{track_session}', true, 'ev/2', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd');
+-- M6-C fixtures (synthetic, near 0,0). Built ONLY through the supported admin RPCs, in the order an administrator would use them:
+-- venue -> source link -> verified -> under review -> approved -> boundary (same steps) -> track configurations -> legacy bridge.
+-- No trigger is bypassed here. The RPCs generate the ids, so tests look them up by key in m6c_ids ('v:<key>' venue, 't:<key>' track).
+create temp table m6c_ids (k text primary key, id uuid not null);
+grant select on m6c_ids to authenticated, anon;
+create function pg_temp.m6c_venue(p_admin uuid, p_key text, p_av uuid default null, p_boundary boolean default true, p_archive boolean default false) returns uuid language plpgsql as $f$
+declare v uuid; b uuid; u text := 'https://example.org/m6c/' || replace(p_key, ' ', '-');
+begin
+  perform set_config('request.jwt.claim.sub', p_admin::text, true);
+  v := public.admin_create_venue(jsonb_build_object('name', 'M6C ' || p_key));
+  if p_archive then
+    perform public.admin_set_venue_lifecycle(v, 'archived', 'fixture: archived venue');
+  else
+    perform public.admin_add_venue_link(v, 'verification_source', u, 'fixture source');
+    perform public.admin_set_venue_verification(v, 'verified', 'fixture');
+    perform public.admin_set_venue_lifecycle(v, 'under_review');
+    perform public.admin_set_venue_lifecycle(v, 'approved');
+    if p_boundary then
+      b := public.admin_create_venue_boundary(v, '{"type":"Polygon","coordinates":[[[-0.01,-0.01],[0.01,-0.01],[0.01,0.01],[-0.01,0.01],[-0.01,-0.01]]]}'::jsonb);
+      perform public.admin_add_boundary_link(b, 'verification_source', u || '/boundary', 'fixture source');
+      perform public.admin_set_boundary_verification(b, 'verified', 'fixture');
+      perform public.admin_set_boundary_lifecycle(b, 'under_review');
+      perform public.admin_set_boundary_lifecycle(b, 'approved');
+    end if;
+    if p_av is not null then perform public.admin_link_approved_venue(p_av, v, 'fixture'); end if;
+  end if;
+  insert into pg_temp.m6c_ids values ('v:' || p_key, v);
+  perform set_config('request.jwt.claim.sub', '', true);
+  return v;
+end $f$;
+-- p_final: 'approved' (default), 'draft', 'review' (under review, still unverified), 'suspended' (approved, then suspended), 'archived'.
+create function pg_temp.m6c_track(p_admin uuid, p_key text, p_venue_key text, p_drag boolean default false, p_final text default 'approved') returns uuid language plpgsql as $f$
+declare t uuid; v uuid := (select id from pg_temp.m6c_ids where k = 'v:' || p_venue_key); u text := 'https://example.org/m6c/track/' || replace(p_key, ' ', '-'); d jsonb;
+begin
+  perform set_config('request.jwt.claim.sub', p_admin::text, true);
+  d := case when p_drag
+    then '{"discipline":"drag_racing","layout_kind":"point_to_point","direction":"forward","layout":{"type":"LineString","coordinates":[[0,0.005],[0.004,0.005],[0.004,0.0053],[0.008,0.0053]]},"start_finish_line":{"type":"LineString","coordinates":[[0.001,0.0048],[0.001,0.0052]]},"finish_line":{"type":"LineString","coordinates":[[0.007,0.0051],[0.007,0.0055]]}}'::jsonb
+    else '{"discipline":"road_racing","layout_kind":"closed_circuit","direction":"counterclockwise","layout":{"type":"LineString","coordinates":[[0,0],[0.005,0],[0.005,0.003],[0,0.003],[0,0]]},"start_finish_line":{"type":"LineString","coordinates":[[0.0025,-0.0002],[0.0025,0.0002]]}}'::jsonb end;
+  t := public.admin_create_track_configuration(v, d || jsonb_build_object('name', 'M6C ' || p_key));
+  if p_final = 'archived' then
+    perform public.admin_set_track_lifecycle(t, 'archived', 'fixture: archived track');
+  elsif p_final <> 'draft' then
+    perform public.admin_add_track_link(t, 'verification_source', u, 'fixture source');
+    if p_final <> 'review' then perform public.admin_set_track_verification(t, 'verified', 'fixture'); end if;
+    perform public.admin_set_track_lifecycle(t, 'under_review');
+    if p_final in ('approved', 'suspended') then perform public.admin_set_track_lifecycle(t, 'approved'); end if;
+    if p_final = 'suspended' then perform public.admin_set_track_lifecycle(t, 'suspended', 'fixture: suspended after approval'); end if;
+  end if;
+  insert into pg_temp.m6c_ids values ('t:' || p_key, t);
+  perform set_config('request.jwt.claim.sub', '', true);
+  return t;
+end $f$;
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'disc1', '00000d01-0000-0000-0000-000000000000');
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'disc2', '00000d02-0000-0000-0000-000000000000');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'disc1c', 'disc1');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'disc2c', 'disc2');
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('d0000001-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D draft', 'meet_up', 'draft', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(106.81234 -6.20987)', true);
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('d0000002-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D published', 'meet_up', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(106.81234 -6.20987)', true);
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('d0000003-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D open', 'meet_up', 'open', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(106.81234 -6.20987)', true);
@@ -20,8 +76,8 @@ insert into public.sessions (id, organizer_id, title, category, status, starts_a
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('d0000008-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D expired', 'meet_up', 'expired', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(106.81234 -6.20987)', true);
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('d0000009-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D ended', 'meet_up', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(106.81234 -6.20987)', true);
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed, vehicle_kind, area_label, destination_label) values ('d000000a-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D convoy', 'convoy', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 12, 'SRID=4326;POINT(106.81234 -6.20987)', true, 'car', 'Jakarta Selatan', 'Bandung');
-insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, venue_id, meeting_point, residential_confirmed) values ('d000000b-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D venue', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d01-0000-0000-0000-000000000000', 'SRID=4326;POINT(106.905 -6.505)', true);
-insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, venue_id) values ('d000000c-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D susp venue', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d02-0000-0000-0000-000000000000');
+insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, venue_id, track_configuration_id, meeting_point, residential_confirmed) values ('d000000b-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D venue', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d01-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:disc1c'), 'SRID=4326;POINT(106.905 -6.505)', true);
+insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, venue_id, track_configuration_id) values ('d000000c-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'D susp venue', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d02-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:disc2c'));
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed, vehicle_kind) values ('d000000d-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D moto', 'meet_up', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(106.81234 -6.20987)', true, 'motorcycle');
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values ('d000000e-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D far', 'meet_up', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, 'SRID=4326;POINT(112.75 -7.25)', true);
 update public.approved_venues set verification_status = 'suspended' where id = '00000d02-0000-0000-0000-000000000000';
@@ -39,10 +95,17 @@ insert into public.approved_venues (id, name, operator_name, location, province,
  ('00000d03-0000-0000-0000-000000000000', 'D drift types venue', 'Op', 'SRID=4326;POINT(98.67 3.59)', 'Sumatera Utara', '{track_session}', true, 'ev/3', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
  ('00000d04-0000-0000-0000-000000000000', 'D drift closed venue', 'Op', 'SRID=4326;POINT(98.7 3.6)', 'Sumatera Utara', '{track_session}', true, 'ev/4', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
  ('00000d05-0000-0000-0000-000000000000', 'D plain venue', 'Op', 'SRID=4326;POINT(98.75 3.65)', 'Sumatera Utara', '{}', false, 'ev/5', 'verified', now(), 'dddddddd-dddd-dddd-dddd-dddddddddddd');
-insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, venue_id) values
- ('d0000010-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D drift types', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d03-0000-0000-0000-000000000000'),
- ('d0000011-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D drift closed', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d04-0000-0000-0000-000000000000'),
- ('d0000012-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D keep ride', 'meet_up', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d05-0000-0000-0000-000000000000');
+
+-- M6-C catalogue and track fixtures linked to the legacy venues.
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'drift3', '00000d03-0000-0000-0000-000000000000');
+select pg_temp.m6c_venue('dddddddd-dddd-dddd-dddd-dddddddddddd', 'drift4', '00000d04-0000-0000-0000-000000000000');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'drift3c', 'drift3');
+select pg_temp.m6c_track('dddddddd-dddd-dddd-dddd-dddddddddddd', 'drift4c', 'drift4');
+
+insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, venue_id, track_configuration_id) values
+ ('d0000010-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D drift types', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d03-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:drift3c')),
+ ('d0000011-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D drift closed', 'track_session', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d04-0000-0000-0000-000000000000', (select id from m6c_ids where k = 't:drift4c')),
+ ('d0000012-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'D keep ride', 'meet_up', 'published', now() + interval '2 days', now() + interval '2 days 5 hours', 20, '00000d05-0000-0000-0000-000000000000', null);
 
 -- p_within fixtures (Makassar, own bbox). Organizer B (7 active sessions in total, under the limit of 10). 'D started' began 2 hours ago and is still running; 'D soon' starts in 3 hours.
 insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values

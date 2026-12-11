@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { parseCreateInput, parseEditInput, parseLatLng, resolveSchedule, toWkt, type Raw } from "./schema";
-import { venuesFor } from "./venues";
-import type { VenueOption } from "./queries";
+import { tracksFor } from "./tracks";
+import type { TrackOption } from "./queries";
 
 const NOW = Date.parse("2026-12-04T05:00:00Z");
 const VENUE = "00000001-0000-4000-8000-000000000000";
 const base: Raw = { title: "  Sunday ride  ", description: "", requirements: "Helm", capacity: "20", vehicleKind: "", areaLabel: "Bandung", destinationLabel: "Lembang",
   tz: "WIB", startDate: "2026-12-12", startTime: "08:00", endDate: "2026-12-12", endTime: "11:00" };
 const ride: Raw = { ...base, category: "meet_up", lat: "-6.9175", lng: "107.6191", residential: "on" };
-const track: Raw = { ...base, category: "track_session", venueId: VENUE };
+const TRACK = "10000001-0000-4000-8000-000000000000";
+const track: Raw = { ...base, category: "track_session", venueId: VENUE, trackId: TRACK };
 const bad = (r: ReturnType<typeof parseCreateInput>) => (r.ok ? null : { error: r.error, field: r.field });
 
 describe("parseCreateInput: RIDE", () => {
@@ -17,7 +18,7 @@ describe("parseCreateInput: RIDE", () => {
     expect(r.ok && r.data).toEqual({
       title: "Sunday ride", description: null, requirements: "Helm", category: "meet_up", vehicle_kind: null,
       starts_at: "2026-12-12T01:00:00.000Z", ends_at: "2026-12-12T04:00:00.000Z", capacity: 20, area_label: "Bandung", destination_label: null,
-      venue_id: null, meeting_point: "SRID=4326;POINT(107.6191 -6.9175)", residential_confirmed: true,
+      venue_id: null, track_configuration_id: null, meeting_point: "SRID=4326;POINT(107.6191 -6.9175)", residential_confirmed: true,
     });
     if (r.ok) for (const k of ["status", "organizer_id", "public_location", "location_visibility"]) expect(r.data).not.toHaveProperty(k);
   });
@@ -43,7 +44,15 @@ describe("parseCreateInput: RIDE", () => {
 describe("parseCreateInput: COMPETE", () => {
   it("sends a venue id and never a map point", () => {
     const r = parseCreateInput({ ...track, lat: "-6.9", lng: "107.6", residential: "on" }, NOW);
-    expect(r.ok && r.data).toMatchObject({ venue_id: VENUE, meeting_point: null, residential_confirmed: false, area_label: null, destination_label: null });
+    expect(r.ok && r.data).toMatchObject({ venue_id: VENUE, track_configuration_id: TRACK, meeting_point: null, residential_confirmed: false, area_label: null, destination_label: null });
+  });
+  it("rejects a missing or malformed track configuration (a venue alone is not enough)", () => {
+    expect(bad(parseCreateInput({ ...track, trackId: "" }, NOW))).toEqual({ error: "sessions.err.trackRequired", field: "trackId" });
+    expect(bad(parseCreateInput({ ...track, trackId: "not-a-uuid" }, NOW))?.error).toBe("sessions.err.trackRequired");
+  });
+  it("RIDE never carries a track configuration, even if one is submitted", () => {
+    const r = parseCreateInput({ ...ride, trackId: TRACK, venueId: VENUE }, NOW);
+    expect(r.ok && r.data).toMatchObject({ venue_id: null, track_configuration_id: null });
   });
   it("rejects a missing or malformed venue", () => {
     expect(bad(parseCreateInput({ ...track, venueId: "" }, NOW))?.error).toBe("sessions.err.venueRequired");
@@ -105,13 +114,14 @@ describe("coordinates", () => {
   });
   it("writes WKT with longitude first", () => { expect(toWkt({ lat: -6.2, lng: 106.8 })).toBe("SRID=4326;POINT(106.8 -6.2)"); });
 });
-describe("venuesFor", () => {
-  const v = (id: string, types: VenueOption["permitted_event_types"], closed = true): VenueOption => ({ id, name: id, province: "JB", permitted_event_types: types, is_closed_course: closed });
-  const all = [v("a", ["track_session", "drag_event"]), v("b", ["track_day"]), v("c", ["meet_up"], false), v("d", ["track_session"], false)];
-  it("lists only closed courses that permit the exact category", () => {
-    expect(venuesFor(all, "track_session").map((x) => x.id)).toEqual(["a"]);
-    expect(venuesFor(all, "drag_event").map((x) => x.id)).toEqual(["a"]);
-    expect(venuesFor(all, "track_day").map((x) => x.id)).toEqual(["b"]);
+describe("tracksFor", () => {
+  const o = (category: TrackOption["category"], id: string): TrackOption => ({ category, approved_venue_id: id, venue_name: id, province: "JB", track_id: id, track_name: id, discipline: null, layout_kind: "closed_circuit", direction: "clockwise", length_m: null });
+  const all = [o("track_session", "a"), o("drag_event", "b"), o("track_day", "c")];
+  it("selects the rows of the chosen category only; RIDE and empty have none", () => {
+    expect(tracksFor(all, "track_session").map((x) => x.track_id)).toEqual(["a"]);
+    expect(tracksFor(all, "drag_event").map((x) => x.track_id)).toEqual(["b"]);
+    expect(tracksFor(all, "meet_up")).toEqual([]);
+    expect(tracksFor(all, "convoy")).toEqual([]);
+    expect(tracksFor(all, "")).toEqual([]);
   });
-  it("lists nothing for RIDE categories or before a category is chosen", () => { expect(venuesFor(all, "meet_up")).toEqual([]); expect(venuesFor(all, "")).toEqual([]); });
 });

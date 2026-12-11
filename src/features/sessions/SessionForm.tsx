@@ -12,24 +12,24 @@ import { AreaField, Section, SelectField, TextField } from "./controls";
 import { MeetingPointPicker } from "./MeetingPointPicker";
 import { ScheduleFields, type Schedule } from "./ScheduleFields";
 import { COMPETE_CATEGORIES, RIDE_CATEGORIES, groupOf, type SessionCategory, type SessionGroup } from "./lifecycle";
-import type { OwnerSession, VenueOption } from "./queries";
+import type { OwnerSession, TrackOption } from "./queries";
 import { LIMITS, parseCreateInput, parseEditInput, parseLatLng } from "./schema";
-import { venuesFor } from "./venues";
+import { trackLabel, tracksFor } from "./tracks";
 
 type Props =
-  | { mode: "create"; provider: MapProviderConfig | null; venues: VenueOption[]; venuesFailed: boolean }
+  | { mode: "create"; provider: MapProviderConfig | null; trackOptions: TrackOption[]; venuesFailed: boolean }
   | { mode: "edit"; provider: MapProviderConfig | null; session: OwnerSession; scope: "full" | "wording" };
 
 const DEFAULT_ZONE: ZoneCode = "WIB";
 function initial(p: Props) {
   if (p.mode === "create") {
     return { group: "ride" as SessionGroup, category: "" as SessionCategory | "", title: "", description: "", requirements: "", vehicleKind: "", areaLabel: "", destinationLabel: "", capacity: "20",
-      tz: DEFAULT_ZONE, startDate: "", startTime: "", endDate: "", endTime: "", lat: "", lng: "", residential: false, venueId: "" };
+      tz: DEFAULT_ZONE, startDate: "", startTime: "", endDate: "", endTime: "", lat: "", lng: "", residential: false, venueId: "", trackId: "" };
   }
   const s = p.session, a = utcToLocalInput(s.starts_at, DEFAULT_ZONE), b = utcToLocalInput(s.ends_at, DEFAULT_ZONE);
   return { group: groupOf(s.category), category: s.category, title: s.title, description: s.description ?? "", requirements: s.requirements ?? "", vehicleKind: s.vehicle_kind ?? "",
     areaLabel: s.area_label ?? "", destinationLabel: s.destination_label ?? "", capacity: String(s.capacity), tz: DEFAULT_ZONE, startDate: a.date, startTime: a.time, endDate: b.date, endTime: b.time,
-    lat: "", lng: "", residential: false, venueId: s.venue_id ?? "" };
+    lat: "", lng: "", residential: false, venueId: s.venue_id ?? "", trackId: "" };
 }
 const count = (v: string, max: number, t: (k: string, o: { n: number; max: number }) => string) => t("counter", { n: v.length, max });
 
@@ -45,7 +45,7 @@ export function SessionForm(props: Props) {
   const errorText = (key?: string) =>
   key && t.has(key) ? t(key) : t("sessions.err.fix");
   const err = (field: string) => (shown.error && shown.field === field ? errorText(shown.error) : undefined);
-  const venues = useMemo(() => (props.mode === "create" ? venuesFor(props.venues, f.category) : []), [props, f.category]);
+  const tracks = useMemo(() => (props.mode === "create" ? tracksFor(props.trackOptions, f.category) : []), [props, f.category]);
   const point: LngLat | null = useMemo(() => parseLatLng(f.lat, f.lng), [f.lat, f.lng]);
   const categories = f.group === "ride" ? RIDE_CATEGORIES : COMPETE_CATEGORIES;
   const isCompete = f.group === "compete";
@@ -71,7 +71,7 @@ export function SessionForm(props: Props) {
             {(["ride", "compete"] as const).map((g) => (
               <label key={g} className={cn("block cursor-pointer border p-3 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-signal", f.group === g ? (g === "ride" ? "border-acid bg-graphite" : "border-signal bg-graphite") : "border-line")}>
                 <input type="radio" name="group" value={g} checked={f.group === g} className="sr-only"
-                  onChange={() => setF((p) => ({ ...p, group: g, category: "", venueId: "", destinationLabel: "" }))} />
+                  onChange={() => setF((p) => ({ ...p, group: g, category: "", venueId: "", trackId: "", destinationLabel: "" }))} />
                 <span className="font-display text-2xl tracking-wide">{c(g)}</span>
                 <span className="mt-1 block text-xs text-ash">{c(`${g}Hint`)}</span>
               </label>
@@ -82,7 +82,7 @@ export function SessionForm(props: Props) {
       )}
 
       {!edit ? (
-        <SelectField id="category" label={c("fCategory")} value={f.category} onChange={(e) => setF((p) => ({ ...p, category: e.target.value as SessionCategory, venueId: "" }))} error={err("category")} required>
+        <SelectField id="category" label={c("fCategory")} value={f.category} onChange={(e) => setF((p) => ({ ...p, category: e.target.value as SessionCategory, venueId: "", trackId: "" }))} error={err("category")} required>
           <option value="">{c("chooseCategory")}</option>
           {categories.map((k) => <option key={k} value={k}>{t(`discovery.category.${k}`)}</option>)}
         </SelectField>
@@ -121,11 +121,14 @@ export function SessionForm(props: Props) {
         isCompete ? (
           <Section title={c("venue")}>
             {props.mode === "create" && props.venuesFailed && <p role="alert" className="border border-signal p-3 text-sm">{c("venueFailed")}</p>}
-            <SelectField id="venueId" label={c("fVenue")} value={f.venueId} onChange={(e) => set("venueId", e.target.value)} error={err("venueId")} hint={c("venueHint")} disabled={!f.category} required>
-              <option value="">{c("chooseVenue")}</option>
-              {venues.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.province}</option>)}
+            <SelectField id="trackId" name="trackId" label={c("fTrack")} value={f.trackId}
+              onChange={(e) => { const o = tracks.find((x) => x.track_id === e.target.value); setF((p) => ({ ...p, trackId: o?.track_id ?? "", venueId: o?.approved_venue_id ?? "" })); setClient({}); }}
+              error={err("trackId")} hint={c("trackHint")} disabled={!f.category} required>
+              <option value="">{c("chooseTrack")}</option>
+              {tracks.map((o) => <option key={o.track_id} value={o.track_id}>{trackLabel(o)}</option>)}
             </SelectField>
-            {!f.category ? <p className="text-xs text-ash">{c("venueNeedCategory")}</p> : venues.length === 0 && <p role="status" className="border border-line p-3 text-sm text-ash">{c("venueNone")}</p>}
+            <input type="hidden" name="venueId" value={f.venueId} />
+            {!f.category ? <p className="text-xs text-ash">{c("venueNeedCategory")}</p> : tracks.length === 0 && <p role="status" className="border border-line p-3 text-sm text-ash">{c("trackNone")}</p>}
           </Section>
         ) : (
           <Section title={c("meeting")}>

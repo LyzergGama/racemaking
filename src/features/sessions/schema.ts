@@ -53,7 +53,7 @@ export type CreateInput = {
   title: string; description: string | null; requirements: string | null; category: SessionCategory;
   vehicle_kind: "car" | "motorcycle" | null; starts_at: string; ends_at: string; capacity: number;
   area_label: string | null; destination_label: string | null;
-  venue_id: string | null; meeting_point: string | null; residential_confirmed: boolean;
+  venue_id: string | null; track_configuration_id: string | null; meeting_point: string | null; residential_confirmed: boolean;
 };
 export function parseCreateInput(raw: Raw, now: number): Ok<CreateInput> | ParseFail {
   if (!isCategory(raw.category)) return fail("sessions.err.category", "category");
@@ -67,13 +67,15 @@ export function parseCreateInput(raw: Raw, now: number): Ok<CreateInput> | Parse
   };
   if (groupOf(category) === "compete") {
     // Venue only. A free map pin is never accepted for competition; the database re-checks verification and permitted categories.
-    if (!z.uuid().safeParse(raw.venueId).success) return fail("sessions.err.venueRequired", "venueId");
-    return { ok: true, data: { ...base, area_label: null, venue_id: raw.venueId, meeting_point: null, residential_confirmed: false } };
+    // M6-C: a venue AND one of its approved track configurations. Eligibility itself is enforced by PostgreSQL.
+    if (!z.uuid().safeParse(raw.venueId).success) return fail("sessions.err.venueRequired", "trackId");
+    if (!z.uuid().safeParse(raw.trackId).success) return fail("sessions.err.trackRequired", "trackId");
+    return { ok: true, data: { ...base, area_label: null, venue_id: raw.venueId, track_configuration_id: raw.trackId, meeting_point: null, residential_confirmed: false } };
   }
   const pt = parseLatLng(raw.lat, raw.lng);
   if (!pt) return fail("sessions.err.point", "lat");
   if (raw.residential !== "on") return fail("sessions.err.residential", "residential");
-  return { ok: true, data: { ...base, venue_id: null, meeting_point: toWkt(pt), residential_confirmed: true } };
+  return { ok: true, data: { ...base, venue_id: null, track_configuration_id: null, meeting_point: toWkt(pt), residential_confirmed: true } };
 }
 
 export type EditInput = { title: string; description: string | null; requirements: string | null } &

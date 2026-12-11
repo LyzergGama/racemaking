@@ -26,12 +26,18 @@ export type OwnerSession = SessionListItem & {
   venue_id: string | null;
   meeting_point: LngLat | null;
 };
-export type VenueOption = {
-  id: string;
-  name: string;
+/** One eligible venue + approved track configuration for a COMPETE category. Comes from the database rule; the UI never decides eligibility. */
+export type TrackOption = {
+  category: SessionCategory;
+  approved_venue_id: string;
+  venue_name: string;
   province: string;
-  permitted_event_types: SessionCategory[];
-  is_closed_course: boolean;
+  track_id: string;
+  track_name: string;
+  discipline: string | null;
+  layout_kind: string;
+  direction: string;
+  length_m: number | null;
 };
 
 type Row = Record<string, unknown>;
@@ -141,31 +147,31 @@ export async function getMySession(
   };
 }
 
-/** Verified closed-course venues. The picker filters these by category. */
-export async function listVenues(): Promise<{
-  venues: VenueOption[];
-  failed: boolean;
-}> {
+const COMPETE_FOR_OPTIONS: SessionCategory[] = ["track_session", "drag_event", "track_day"];
+
+/** Eligible venue/track pairs per COMPETE category (session rule evaluated by list_session_track_options). No geometry is returned. */
+export async function listTrackOptions(): Promise<{ options: TrackOption[]; failed: boolean }> {
   const { supabase } = await me();
-
-  const { data, error } = await supabase
-    .from("approved_venues")
-    .select("id, name, province, permitted_event_types, is_closed_course")
-    .eq("verification_status", "verified")
-    .order("name");
-
-  if (error || !data) return { venues: [], failed: true };
-
-  return {
-    failed: false,
-    venues: (data as Row[]).map((v) => ({
-      id: String(v.id),
-      name: String(v.name),
-      province: String(v.province),
-      is_closed_course: Boolean(v.is_closed_course),
-      permitted_event_types: ((v.permitted_event_types as unknown[]) ?? []).filter(
-        isCategory,
-      ),
-    })),
-  };
+  const results = await Promise.all(
+    COMPETE_FOR_OPTIONS.map(async (category) => ({ category, res: await supabase.rpc("list_session_track_options", { p_category: category }) })),
+  );
+  if (results.some((r) => r.res.error)) return { options: [], failed: true };
+  const options: TrackOption[] = [];
+  for (const { category, res } of results) {
+    for (const r of (res.data ?? []) as Row[]) {
+      options.push({
+        category,
+        approved_venue_id: String(r.o_approved_venue_id),
+        venue_name: String(r.o_venue_name),
+        province: String(r.o_province ?? ""),
+        track_id: String(r.o_track_id),
+        track_name: String(r.o_track_name),
+        discipline: (r.o_discipline as string | null) ?? null,
+        layout_kind: String(r.o_layout_kind),
+        direction: String(r.o_direction),
+        length_m: typeof r.o_length_m === "number" ? r.o_length_m : null,
+      });
+    }
+  }
+  return { options, failed: false };
 }
