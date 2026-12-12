@@ -64,7 +64,7 @@ No milestone beyond M2 is defined in the repository. Evidence of remaining work,
 
 | Phase | Scope | Source |
 |---|---|---|
-| 6 | Join requests and approvals; participants (drives `open` <-> `full`); participant access to precise points and full routes | M1 migration header; ADR 0003 |
+| 6 | Join requests and approvals; participants (drives `open` <-> `full`); participant access to precise points and full routes. **M1 (database) implemented on branch `feat/phase6-m1-join-requests-participants`, not merged: see [ADR 0014](adr/0014-join-requests-and-participants.md).** UI, notifications and any later milestone are not defined. | M1 migration header; ADR 0003; ADR 0014 |
 | 7 | Not defined in the repository. A `/chats` placeholder page and a `message` rate-limit policy exist, but no phase assignment is recorded. | Undefined |
 | 8 | Reports and moderation | ADR 0006; ADR 0004 (removal of competitive-style challenges at non-venue locations) |
 | 9 | Scheduled execution of session expiry (the function itself is M2) | ADR 0009 |
