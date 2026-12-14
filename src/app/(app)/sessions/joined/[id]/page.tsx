@@ -1,0 +1,92 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { ArrowLeft } from "lucide-react";
+import { DataRow, EmptyState, StatusPill, TechLabel } from "@/components/ui";
+import { LeaveButton } from "@/features/participation/JoinControls";
+import { deriveRiderState } from "@/features/participation/model";
+import { getJoinedRoute, getJoinedSession, listMyJoinRequests } from "@/features/participation/queries";
+import { RouteView } from "@/features/routes/RouteView";
+import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
+import { getSessionGeometry } from "@/features/sessions/queries";
+import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
+import { VenueGeometry } from "@/features/sessions/VenueGeometry";
+import { idSchema } from "@/features/sessions/schema";
+import { formatKm } from "@/lib/format";
+import { resolveMapProvider } from "@/lib/map/provider";
+import { formatInZone } from "@/lib/time/zones";
+// Participant-private page: it renders the precise meeting point and the full route, so it must never be statically generated or cached.
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+/**
+ * Private access is decided by the database on every request (get_joined_session / get_joined_session_route read the live membership row).
+ * This page never decides it: when the RPC returns null the person sees at most their own request status, never a private field.
+ */
+export default async function JoinedSessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) notFound();
+  const t = await getTranslations("participation.joined");
+  const r = await getTranslations("participation.rider");
+  const [{ session: s, failed }, mine] = await Promise.all([getJoinedSession(id), listMyJoinRequests()]);
+  if (failed) throw new Error("joined session load failed");
+  if (!s) {
+    const state = deriveRiderState(mine.requests, id);
+    if (state.kind === "none") notFound(); // not a participant and never asked: indistinguishable from a missing session
+    return (
+      <div className="mx-auto max-w-xl space-y-4 p-4 md:p-8">
+        <EmptyState title={t("noAccess")} hint={t("noAccessHint")} />
+        <p className="flex flex-wrap items-center gap-2"><StatusPill>{r(`state.${state.kind}`)}</StatusPill><span className="text-xs text-ash">{r(`stateHint.${state.kind}`)}</span></p>
+        <Link href="/sessions/requests" className="inline-flex min-h-11 items-center text-signal underline">{t("toRequests")}</Link>
+      </div>
+    );
+  }
+  const provider = resolveMapProvider();
+  const [{ route }, { geometry }] = await Promise.all([s.hasRoute ? getJoinedRoute(id) : Promise.resolve({ route: null, failed: false }), s.venueId ? getSessionGeometry(id) : Promise.resolve({ geometry: null, failed: false })]);
+  const vehicle = s.vehicleKind ? (await getTranslations("discovery"))(`vehicle.${s.vehicleKind}`) : (await getTranslations("sessions"))("vehicleAny");
+  return (
+    <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
+      <Link href="/sessions/requests" className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2"><CategoryChips category={s.category} /><SessionStatusBadge status={s.status} /></div>
+        <h1 className="break-words font-display text-4xl leading-none tracking-wide md:text-5xl">{s.title}</h1>
+        <div className="stripe" aria-hidden />
+        <p className="font-mono text-xs text-ash">{t("organizer")} {s.organizer.alias ?? s.organizer.username} · @{s.organizer.username}</p>
+      </header>
+      <section className="space-y-1"><h2 className="font-display text-2xl">{t("schedule")}</h2>
+        <DataRow k={t("start")} v={formatInZone(s.startsAt, "WIB")} /><DataRow k={t("end")} v={formatInZone(s.endsAt, "WIB")} />
+        <DataRow k={t("capacity")} v={String(s.capacity)} /><DataRow k={t("vehicle")} v={vehicle} />
+        {s.destinationLabel && <DataRow k={t("destination")} v={s.destinationLabel} />}
+      </section>
+      {(s.description || s.requirements) && (
+        <section className="space-y-3">
+          {s.description && <div><TechLabel>{t("description")}</TechLabel><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.description}</p></div>}
+          {s.requirements && <div><TechLabel>{t("requirements")}</TechLabel><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.requirements}</p></div>}
+        </section>
+      )}
+      <section className="space-y-2"><h2 className="font-display text-2xl">{t("location")}</h2>
+        {s.venue && <DataRow k={t("venue")} v={`${s.venue.name} · ${s.venue.province}`} />}
+        {s.areaLabel && <DataRow k={t("area")} v={s.areaLabel} />}
+        {s.meetingPoint ? (
+          <>
+            <DataRow k={t("meetingPoint")} v={`${s.meetingPoint.lat}, ${s.meetingPoint.lng}`} />
+            <MeetingPointPicker provider={provider} value={s.meetingPoint} readOnly label={t("mapLabel")} />
+            <p role="note" className="border border-signal p-3 text-sm">{t("privateNote")}</p>
+          </>
+        ) : !s.venue && <p className="text-sm text-ash">{t("noPoint")}</p>}
+      </section>
+      {geometry && <VenueGeometry geometry={geometry} provider={provider} />}
+      {s.hasRoute && (
+        <section className="space-y-2"><h2 className="font-display text-2xl">{t("route")}</h2>
+          {route ? (
+            <>
+              <DataRow k={route.title} v={formatKm(route.distanceM)} />
+              {provider ? <div role="region" aria-label={t("routeMap")} className="relative h-72 border border-line bg-obsidian md:h-96"><RouteView provider={provider} coordinates={route.coordinates} /></div> : <p className="text-sm text-ash">{t("noMap")}</p>}
+            </>
+          ) : <p role="alert" className="border border-signal p-3 text-sm">{t("routeFailed")}</p>}
+        </section>
+      )}
+      {(s.status === "open" || s.status === "full" || s.status === "in_progress") && <section className="space-y-2 border-t border-line pt-4"><p className="text-xs text-ash">{t("leaveHint")}</p><LeaveButton sessionId={s.id} /></section>}
+    </article>
+  );
+}

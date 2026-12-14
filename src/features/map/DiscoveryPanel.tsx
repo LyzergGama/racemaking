@@ -5,6 +5,8 @@ import { Button, DataRow, StatusPill, TechLabel, VerificationBadge } from "@/com
 import { formatDateTime } from "@/lib/format";
 import type { DiscoveryState } from "./discovery/controller";
 import type { VenueGeometryState } from "./discovery/useVenueGeometry";
+import { JoinPanel } from "@/features/participation/JoinPanel";
+import { backendConfigured } from "@/lib/env";
 import { GeoSchematic } from "@/features/venues/GeoPreview";
 import { toPreviewData } from "@/features/sessions/geometry";
 import type { Spot } from "./discovery/spots";
@@ -119,6 +121,7 @@ function SessionPreview({ session: s, onBack, geometry }: { session: PublicSessi
       )}
       {s.venueId && geometry?.status === "error" && <p role="status" className="text-xs text-ash">{t("geometryError")}</p>}
       <p className="text-xs text-ash">{isCompeteCategory(s.category) ? t("noteVenue") : t("noteApprox")}</p>
+      <JoinPanel key={s.id} sessionId={s.id} sessionStatus={s.status} capacity={s.capacity} enabled={backendConfigured} />
     </article>
   );
 }

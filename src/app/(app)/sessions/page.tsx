@@ -20,6 +20,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
         <SectionHeader>{t("title")}</SectionHeader>
         <Link href="/create" className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg tracking-wide text-signal">{t("new")}</Link>
       </div>
+      <Link href="/sessions/requests" className="inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-ash underline">{t("myRequests")}</Link>
       <div className="stripe" aria-hidden />
       {failed ? (
         <div role="alert" className="border border-signal p-6 text-center">
