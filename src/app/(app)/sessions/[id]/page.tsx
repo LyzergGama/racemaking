@@ -9,6 +9,8 @@ import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBad
 import { getMySession, getSessionGeometry } from "@/features/sessions/queries";
 import { VenueGeometry } from "@/features/sessions/VenueGeometry";
 import { RouteSection } from "@/features/sessions/RouteSection";
+import { OrganizerPanel } from "@/features/participation/OrganizerPanel";
+import { getOrganizerParticipation } from "@/features/participation/queries";
 import { getSessionRoutes } from "@/features/sessions/routeLink";
 import { canEditRoute, editScope, groupOf, publishBlockedByRoute, routePolicy } from "@/features/sessions/lifecycle";
 import { resolveMapProvider } from "@/lib/map/provider";
@@ -27,6 +29,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   const policy = routePolicy(s.category);
   const routes = policy === "prohibited" ? null : await getSessionRoutes(s.id);
   const geometry = s.venue_id ? (await getSessionGeometry(s.id)).geometry : null;
+  const participation = s.status === "draft" ? { data: null, failed: false } : await getOrganizerParticipation(s.id);
   const routeBlocked = publishBlockedByRoute(s.category, !!routes?.linked);
   return (
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
@@ -41,6 +44,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
         {routeBlocked && s.status === "draft" && <p id="route-block-hint" role="note" className="text-xs text-signal">{t("route.missingBlock")}</p>}
         <p role="note" className="text-xs text-ash">{s.status === "draft" ? t("detail.draftHint") : scope === "wording" ? t("detail.liveHint") : scope === "none" ? t("detail.readOnly") : ""}</p>
       </section>
+      <OrganizerPanel sessionId={s.id} status={s.status} capacity={s.capacity} data={participation.data} failed={participation.failed} />
       {routes && policy !== "prohibited" && <RouteSection sessionId={s.id} policy={policy} canEdit={canEditRoute(s.category, s.status)} linked={routes.linked} available={routes.available} failed={routes.failed} />}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("detail.schedule")}</h2>
         {([["start", s.starts_at], ["end", s.ends_at]] as const).map(([k, iso]) => (
