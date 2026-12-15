@@ -1045,10 +1045,6 @@
       "mapLabel": "Peta titik temu (hanya untuk peserta)",
       "privateNote": "Titik ini hanya untuk peserta yang disetujui. Jangan dibagikan ke publik.",
       "noPoint": "Organizer belum memberi titik temu.",
-      "route": "Rute",
-      "routeMap": "Peta rute",
-      "noMap": "Peta tidak tersedia.",
-      "routeFailed": "Rute tidak bisa dimuat sekarang.",
       "noAccess": "Detail privat tidak tersedia",
       "noAccessHint": "Titik temu dan rute hanya terlihat oleh peserta aktif pada sesi yang masih dibuka atau berlangsung.",
       "toRequests": "Lihat permintaan saya",
@@ -1091,6 +1087,29 @@
       "verification": "Verifikasi",
       "noProfile": "Profil tidak tersedia.",
       "applicantNote": "Hanya profil publik pemohon yang ditampilkan: nama, wilayah, dan level verifikasi."
+    }
+  },
+  "directions": {
+    "title": "Arah ke lokasi",
+    "open": "Buka arah di Google Maps",
+    "newTab": "(tab baru)",
+    "sourceMeetingPoint": "Tujuan: titik temu presisi sesi ini.",
+    "sourceVenue": "Tujuan: venue terverifikasi sesi ini.",
+    "privacy": "Tautan membuka Google Maps di tab baru dan mengirim koordinat tujuan ke Google. Titik awal ditentukan Google Maps dari perangkatmu; aplikasi ini tidak membaca lokasimu. Jangan bagikan tautan ini.",
+    "noDestination": "Belum ada titik tujuan yang bisa dipakai untuk arah.",
+    "notYet": "Arah dan rute privat tersedia saat sesi dibuka, penuh, atau berlangsung.",
+    "hiddenEnded": "Arah dan rute privat disembunyikan karena jadwal sesi sudah berakhir.",
+    "countdown": {
+      "title": "Mulai dalam",
+      "days": "{n} hari",
+      "started": "Waktu mulai terjadwal sudah tiba. Organizer memulai sesi secara manual; aplikasi tidak memulainya otomatis.",
+      "ended": "Jadwal sesi sudah berakhir."
+    },
+    "route": {
+      "title": "Rute",
+      "map": "Peta rute",
+      "noMap": "Peta tidak tersedia.",
+      "failed": "Rute tidak bisa dimuat sekarang."
     }
   }
 }

@@ -6,13 +6,16 @@ import { DataRow, EmptyState, StatusPill, TechLabel } from "@/components/ui";
 import { LeaveButton } from "@/features/participation/JoinControls";
 import { deriveRiderState } from "@/features/participation/model";
 import { getJoinedRoute, getJoinedSession, listMyJoinRequests } from "@/features/participation/queries";
-import { RouteView } from "@/features/routes/RouteView";
+import { directionsVisible, hasEnded } from "@/features/directions/access";
+import { resolveDestination } from "@/features/directions/directionsUrl";
+import { ExpiryGate } from "@/features/directions/ExpiryGate";
+import { getVenuePoint, serverNowMs } from "@/features/directions/queries";
+import { SessionLogistics } from "@/features/directions/SessionLogistics";
 import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
 import { getSessionGeometry } from "@/features/sessions/queries";
 import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
 import { VenueGeometry } from "@/features/sessions/VenueGeometry";
 import { idSchema } from "@/features/sessions/schema";
-import { formatKm } from "@/lib/format";
 import { resolveMapProvider } from "@/lib/map/provider";
 import { formatInZone } from "@/lib/time/zones";
 // Participant-private page: it renders the precise meeting point and the full route, so it must never be statically generated or cached.
@@ -42,7 +45,17 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
     );
   }
   const provider = resolveMapProvider();
-  const [{ route }, { geometry }] = await Promise.all([s.hasRoute ? getJoinedRoute(id) : Promise.resolve({ route: null, failed: false }), s.venueId ? getSessionGeometry(id) : Promise.resolve({ geometry: null, failed: false })]);
+  // Countdown and directions (Phase 6 M3). The database already limits this to an active participant in open/full/in_progress; the app additionally
+  // stops fetching and rendering the private route and point once ends_at has passed, by the server clock (the DB expiry-access gap is documented separately).
+  const serverNow = serverNowMs();
+  const directionsLive = directionsVisible(s.status, s.endsAt, serverNow);
+  const ended = hasEnded(s.endsAt, serverNow);
+  const [{ route }, { geometry }, venue] = await Promise.all([
+    directionsLive && s.hasRoute ? getJoinedRoute(id) : Promise.resolve({ route: null, failed: false }),
+    s.venueId ? getSessionGeometry(id) : Promise.resolve({ geometry: null, failed: false }),
+    directionsLive && !s.meetingPoint && s.venueId ? getVenuePoint(s.venueId) : Promise.resolve({ point: null, failed: false }),
+  ]);
+  const destination = directionsLive ? resolveDestination(s.meetingPoint, venue.point) : null;
   const vehicle = s.vehicleKind ? (await getTranslations("discovery"))(`vehicle.${s.vehicleKind}`) : (await getTranslations("sessions"))("vehicleAny");
   return (
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
@@ -53,6 +66,9 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
         <div className="stripe" aria-hidden />
         <p className="font-mono text-xs text-ash">{t("organizer")} {s.organizer.alias ?? s.organizer.username} · @{s.organizer.username}</p>
       </header>
+      <SessionLogistics status={s.status} startsAt={s.startsAt} endsAt={s.endsAt} serverNow={serverNow}
+        destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
+        hasRoute={s.hasRoute} route={route} provider={provider} />
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("schedule")}</h2>
         <DataRow k={t("start")} v={formatInZone(s.startsAt, "WIB")} /><DataRow k={t("end")} v={formatInZone(s.endsAt, "WIB")} />
         <DataRow k={t("capacity")} v={String(s.capacity)} /><DataRow k={t("vehicle")} v={vehicle} />
@@ -68,24 +84,17 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
         {s.venue && <DataRow k={t("venue")} v={`${s.venue.name} · ${s.venue.province}`} />}
         {s.areaLabel && <DataRow k={t("area")} v={s.areaLabel} />}
         {s.meetingPoint ? (
-          <>
-            <DataRow k={t("meetingPoint")} v={`${s.meetingPoint.lat}, ${s.meetingPoint.lng}`} />
-            <MeetingPointPicker provider={provider} value={s.meetingPoint} readOnly label={t("mapLabel")} />
-            <p role="note" className="border border-signal p-3 text-sm">{t("privateNote")}</p>
-          </>
+          // The precise point is private to live sessions: not sent at all after ends_at, and dropped from an open tab when ends_at arrives.
+          !ended && (
+            <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}>
+              <DataRow k={t("meetingPoint")} v={`${s.meetingPoint.lat}, ${s.meetingPoint.lng}`} />
+              <MeetingPointPicker provider={provider} value={s.meetingPoint} readOnly label={t("mapLabel")} />
+              <p role="note" className="border border-signal p-3 text-sm">{t("privateNote")}</p>
+            </ExpiryGate>
+          )
         ) : !s.venue && <p className="text-sm text-ash">{t("noPoint")}</p>}
       </section>
       {geometry && <VenueGeometry geometry={geometry} provider={provider} />}
-      {s.hasRoute && (
-        <section className="space-y-2"><h2 className="font-display text-2xl">{t("route")}</h2>
-          {route ? (
-            <>
-              <DataRow k={route.title} v={formatKm(route.distanceM)} />
-              {provider ? <div role="region" aria-label={t("routeMap")} className="relative h-72 border border-line bg-obsidian md:h-96"><RouteView provider={provider} coordinates={route.coordinates} /></div> : <p className="text-sm text-ash">{t("noMap")}</p>}
-            </>
-          ) : <p role="alert" className="border border-signal p-3 text-sm">{t("routeFailed")}</p>}
-        </section>
-      )}
       {(s.status === "open" || s.status === "full" || s.status === "in_progress") && <section className="space-y-2 border-t border-line pt-4"><p className="text-xs text-ash">{t("leaveHint")}</p><LeaveButton sessionId={s.id} /></section>}
     </article>
   );
