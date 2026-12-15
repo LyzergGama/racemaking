@@ -12,6 +12,10 @@ import { RouteSection } from "@/features/sessions/RouteSection";
 import { OrganizerPanel } from "@/features/participation/OrganizerPanel";
 import { getOrganizerParticipation } from "@/features/participation/queries";
 import { getSessionRoutes } from "@/features/sessions/routeLink";
+import { directionsVisible } from "@/features/directions/access";
+import { resolveDestination } from "@/features/directions/directionsUrl";
+import { getOrganizerRoute, getVenuePoint, serverNowMs } from "@/features/directions/queries";
+import { SessionLogistics } from "@/features/directions/SessionLogistics";
 import { canEditRoute, editScope, groupOf, publishBlockedByRoute, routePolicy } from "@/features/sessions/lifecycle";
 import { resolveMapProvider } from "@/lib/map/provider";
 import { formatInZone, ZONE_CODES } from "@/lib/time/zones";
@@ -31,6 +35,14 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   const geometry = s.venue_id ? (await getSessionGeometry(s.id)).geometry : null;
   const participation = s.status === "draft" ? { data: null, failed: false } : await getOrganizerParticipation(s.id);
   const routeBlocked = publishBlockedByRoute(s.category, !!routes?.linked);
+  // Countdown and directions (Phase 6 M3). Private data is fetched only while directions can be shown: open/full/in_progress and before ends_at, by the server clock.
+  const serverNow = serverNowMs();
+  const directionsLive = directionsVisible(s.status, s.ends_at, serverNow);
+  const [linkedRoute, venue] = await Promise.all([
+    directionsLive && routes?.linked ? getOrganizerRoute(routes.linked.id) : { route: null, failed: false },
+    directionsLive && !s.meeting_point && s.venue_id ? getVenuePoint(s.venue_id) : { point: null, failed: false },
+  ]);
+  const destination = directionsLive ? resolveDestination(s.meeting_point, venue.point) : null;
   return (
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
       <Link href="/sessions" className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
@@ -44,6 +56,9 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
         {routeBlocked && s.status === "draft" && <p id="route-block-hint" role="note" className="text-xs text-signal">{t("route.missingBlock")}</p>}
         <p role="note" className="text-xs text-ash">{s.status === "draft" ? t("detail.draftHint") : scope === "wording" ? t("detail.liveHint") : scope === "none" ? t("detail.readOnly") : ""}</p>
       </section>
+      <SessionLogistics status={s.status} startsAt={s.starts_at} endsAt={s.ends_at} serverNow={serverNow}
+        destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
+        hasRoute={!!routes?.linked} route={linkedRoute.route} provider={resolveMapProvider()} />
       <OrganizerPanel sessionId={s.id} status={s.status} capacity={s.capacity} data={participation.data} failed={participation.failed} />
       {routes && policy !== "prohibited" && <RouteSection sessionId={s.id} policy={policy} canEdit={canEditRoute(s.category, s.status)} linked={routes.linked} available={routes.available} failed={routes.failed} />}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("detail.schedule")}</h2>
