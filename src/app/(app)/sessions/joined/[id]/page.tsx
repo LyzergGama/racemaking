@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { ArrowLeft } from "lucide-react";
 import { DataRow, EmptyState, StatusPill, TechLabel } from "@/components/ui";
+import { AutoRefresh } from "@/features/arrival/AutoRefresh";
+import { CheckInPanel } from "@/features/arrival/CheckInPanel";
+import { getMyCheckIn } from "@/features/arrival/queries";
 import { LeaveButton } from "@/features/participation/JoinControls";
 import { deriveRiderState } from "@/features/participation/model";
 import { getJoinedRoute, getJoinedSession, listMyJoinRequests } from "@/features/participation/queries";
@@ -45,6 +48,7 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
     );
   }
   const provider = resolveMapProvider();
+  const checkIn = await getMyCheckIn(id); // M4: state only, never a coordinate
   // Countdown and directions (Phase 6 M3). The database already limits this to an active participant in open/full/in_progress; the app additionally
   // stops fetching and rendering the private route and point once ends_at has passed, by the server clock (the DB expiry-access gap is documented separately).
   const serverNow = serverNowMs();
@@ -69,6 +73,11 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
       <SessionLogistics status={s.status} startsAt={s.startsAt} endsAt={s.endsAt} serverNow={serverNow}
         destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
         hasRoute={s.hasRoute} route={route} provider={provider} />
+      <AutoRefresh />
+      {checkIn.failed && <p role="alert" className="border border-signal p-3 text-sm">{(await getTranslations("arrival"))("loadFailed")}</p>}
+      {!ended && checkIn.data && (s.status !== "in_progress" || checkIn.data.verified) && (
+        <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}><CheckInPanel sessionId={s.id} data={checkIn.data} /></ExpiryGate>
+      )}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("schedule")}</h2>
         <DataRow k={t("start")} v={formatInZone(s.startsAt, "WIB")} /><DataRow k={t("end")} v={formatInZone(s.endsAt, "WIB")} />
         <DataRow k={t("capacity")} v={String(s.capacity)} /><DataRow k={t("vehicle")} v={vehicle} />

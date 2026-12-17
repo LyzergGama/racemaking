@@ -971,7 +971,9 @@
       "ended": "Sesi ini sudah berakhir.",
       "notPending": "Permintaan ini sudah diputuskan atau ditarik.",
       "notActive": "Peserta ini sudah tidak aktif.",
-      "rejected": "Tindakan ini ditolak oleh aturan sesi."
+      "rejected": "Tindakan ini ditolak oleh aturan sesi.",
+      "checkInOpen": "Check-in sudah dibuka, jadi daftar peserta sudah ditutup.",
+      "beforeDeadline": "Peserta yang belum tiba baru bisa dikeluarkan setelah batas waktu kedatangan lewat."
     },
     "rider": {
       "title": "Gabung sesi",
@@ -1086,7 +1088,8 @@
       "regionNone": "Wilayah belum diisi",
       "verification": "Verifikasi",
       "noProfile": "Profil tidak tersedia.",
-      "applicantNote": "Hanya profil publik pemohon yang ditampilkan: nama, wilayah, dan level verifikasi."
+      "applicantNote": "Hanya profil publik pemohon yang ditampilkan: nama, wilayah, dan level verifikasi.",
+      "checkInOpen": "Check-in sudah dibuka. Permintaan ini tidak bisa disetujui lagi."
     }
   },
   "directions": {
@@ -1095,7 +1098,7 @@
     "newTab": "(tab baru)",
     "sourceMeetingPoint": "Tujuan: titik temu presisi sesi ini.",
     "sourceVenue": "Tujuan: venue terverifikasi sesi ini.",
-    "privacy": "Tautan membuka Google Maps di tab baru dan mengirim koordinat tujuan ke Google. Titik awal ditentukan Google Maps dari perangkatmu; aplikasi ini tidak membaca lokasimu. Jangan bagikan tautan ini.",
+    "privacy": "Tautan membuka Google Maps di tab baru dan mengirim koordinat tujuan ke Google. Titik awal ditentukan Google Maps dari perangkatmu; tautan ini tidak membaca lokasimu. Jangan bagikan tautan ini.",
     "noDestination": "Belum ada titik tujuan yang bisa dipakai untuk arah.",
     "notYet": "Arah dan rute privat tersedia saat sesi dibuka, penuh, atau berlangsung.",
     "hiddenEnded": "Arah dan rute privat disembunyikan karena jadwal sesi sudah berakhir.",
@@ -1110,6 +1113,95 @@
       "map": "Peta rute",
       "noMap": "Peta tidak tersedia.",
       "failed": "Rute tidak bisa dimuat sekarang."
+    }
+  },
+  "arrival": {
+    "title": "Check-in kedatangan",
+    "loadFailed": "Status check-in tidak bisa dimuat. Muat ulang halaman.",
+    "notOpenYet": "Organizer belum membuka check-in.",
+    "deadline": "Batas waktu tiba: {time}",
+    "deadlineTimer": "Sisa waktu untuk tiba",
+    "deadlinePassed": "Batas waktu kedatangan sudah lewat. Segera check-in atau temui organizer.",
+    "leaveFinal": "Kalau kamu keluar setelah check-in dibuka, kamu tidak bisa bergabung lagi.",
+    "consent": "Saat kamu menekan tombol, lokasimu dibaca satu kali untuk memastikan kamu berada dalam {radius} m dari titik temu. Koordinatmu tidak disimpan dan kamu tidak dilacak.",
+    "checkIn": "Check-in dengan lokasi",
+    "locating": "Membaca lokasi…",
+    "fallback": "GPS bermasalah? Temui organizer untuk diverifikasi langsung.",
+    "manualOnly": "Sesi ini tidak punya titik temu presisi. Temui organizer untuk diverifikasi langsung.",
+    "verifiedGps": "Kedatanganmu sudah terverifikasi lewat GPS.",
+    "verifiedManual": "Organizer sudah memverifikasi kedatanganmu.",
+    "result": {
+      "verified": "Kedatanganmu terverifikasi.",
+      "already_verified": "Kedatanganmu sudah terverifikasi.",
+      "outside_radius": "Kamu masih di luar radius titik temu. Mendekat lalu coba lagi.",
+      "poor_accuracy": "Akurasi GPS lebih buruk dari 100 m. Pindah ke area terbuka lalu coba lagi, atau temui organizer."
+    },
+    "location": {
+      "unsupported": "Perangkat ini tidak mendukung lokasi. Temui organizer untuk diverifikasi.",
+      "insecure": "Lokasi hanya bisa dibaca lewat koneksi aman (HTTPS). Temui organizer untuk diverifikasi.",
+      "denied": "Izin lokasi ditolak. Aktifkan di pengaturan browser, atau temui organizer.",
+      "unavailable": "Lokasi tidak tersedia sekarang. Coba lagi atau temui organizer.",
+      "timeout": "Membaca lokasi terlalu lama. Coba lagi atau temui organizer."
+    },
+    "board": {
+      "title": "Kedatangan peserta",
+      "loadFailed": "Daftar kedatangan tidak bisa dimuat. Muat ulang halaman.",
+      "tooEarly": "Check-in bisa dibuka paling cepat 2 jam sebelum waktu mulai.",
+      "openHint": "Setelah check-in dibuka, permintaan bergabung dan persetujuan baru ditutup.",
+      "radius": "Radius kedatangan (50–500 m)",
+      "noMeetingPoint": "Sesi ini tidak punya titik temu presisi, jadi semua peserta diverifikasi langsung olehmu.",
+      "open": "Buka check-in",
+      "extend": "Tambah 5 menit",
+      "extensions": "Perpanjangan terpakai: {used} dari {max}",
+      "summary": "{arrived} sudah tiba, {absent} belum tiba",
+      "arrivedGps": "Tiba (GPS)",
+      "arrivedManual": "Tiba (diverifikasi organizer)",
+      "absent": "Belum tiba",
+      "verify": "Verifikasi langsung",
+      "verifyTitle": "Verifikasi kedatangan?",
+      "verifyBody": "Lakukan hanya kalau kamu melihat orang ini di lokasi. Tindakan ini dicatat dan tidak bisa dibatalkan.",
+      "verifyConfirm": "Ya, dia ada di sini",
+      "start": "Mulai sesi",
+      "startTitle": "Mulai sesi sekarang?",
+      "startBody": "Semua peserta aktif sudah terverifikasi tiba. Sesi yang sudah dimulai tidak bisa dikembalikan.",
+      "startConfirm": "Mulai sekarang",
+      "manualStart": "Sesi tidak pernah dimulai otomatis, termasuk saat hitung mundur habis.",
+      "blocked": {
+        "tooEarly": "Sesi bisa dimulai paling cepat 2 jam sebelum waktu mulai.",
+        "ended": "Jadwal sesi sudah berakhir.",
+        "absent": "Masih ada peserta yang belum terverifikasi tiba."
+      }
+    },
+    "notifications": {
+      "title": "Notifikasi",
+      "link": "Notifikasi ({n})",
+      "back": "Sesi",
+      "empty": "Belum ada notifikasi",
+      "emptyHint": "Perpanjangan waktu dan perubahan keikutsertaan akan muncul di sini.",
+      "loadFailed": "Notifikasi tidak bisa dimuat.",
+      "markRead": "Tandai sudah dibaca",
+      "new": "Baru",
+      "extended": "Batas waktu kedatangan diperpanjang sampai {time}.",
+      "removed": "Organizer mengeluarkanmu dari sesi ini."
+    },
+    "err": {
+      "signIn": "Masuk dulu.",
+      "notFound": "Data tidak ditemukan.",
+      "tooEarly": "Check-in bisa dibuka paling cepat 2 jam sebelum waktu mulai.",
+      "radius": "Radius harus 50 sampai 500 meter.",
+      "alreadyOpen": "Check-in sudah dibuka.",
+      "status": "Check-in tidak bisa dibuka pada status sesi ini.",
+      "ended": "Jadwal sesi sudah berakhir.",
+      "absent": "Masih ada peserta yang belum terverifikasi tiba.",
+      "changed": "Batas waktu sudah berubah. Muat ulang halaman.",
+      "noExtensions": "Batas perpanjangan sudah habis.",
+      "allArrived": "Semua peserta sudah tiba.",
+      "noMeetingPoint": "Tidak ada titik temu presisi. Temui organizer.",
+      "reading": "Data lokasi tidak valid. Coba lagi.",
+      "notOpen": "Check-in belum dibuka.",
+      "closed": "Check-in sudah ditutup.",
+      "notActive": "Peserta sudah tidak aktif.",
+      "generic": "Gagal. Coba lagi."
     }
   }
 }

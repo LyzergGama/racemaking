@@ -1,6 +1,6 @@
 # ADR 0016: Session countdown and directions (Phase 6 M3)
 
-Status: implemented on branch `feat/phase6-m3-countdown-directions` (base `main` at `2cc0792`), not merged. Application code, translations and tests only. **No migration, grant, policy or RPC was added or changed.**
+Status: implemented and **merged to `main`** as #10 (`defcf13`, squash of branch commit `ec9bea0`). Application code, translations and tests only. **No migration, grant, policy or RPC was added or changed.**
 Labels: **Locked** (from the M3 brief and ADRs 0014/0015), **Assumed** (chosen here; needs owner sign-off), **Open**.
 
 ## Locked

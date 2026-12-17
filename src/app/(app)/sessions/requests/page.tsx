@@ -13,6 +13,7 @@ export default async function MyRequestsPage() {
     <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-8">
       <Link href="/sessions" className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
       <SectionHeader>{t("title")}</SectionHeader>
+      <Link href="/sessions/notifications" className="inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-ash underline">{(await getTranslations("arrival.notifications"))("title")}</Link>
       <div className="stripe" aria-hidden />
       {failed ? (
         <div role="alert" className="border border-signal p-6 text-center">

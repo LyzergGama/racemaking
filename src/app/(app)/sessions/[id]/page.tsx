@@ -3,6 +3,10 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { ArrowLeft } from "lucide-react";
 import { DataRow, EmptyState, TechLabel } from "@/components/ui";
+import { ArrivalBoard } from "@/features/arrival/ArrivalBoard";
+import { AutoRefresh } from "@/features/arrival/AutoRefresh";
+import { absentOf } from "@/features/arrival/model";
+import { getArrivalBoard } from "@/features/arrival/queries";
 import { LifecycleActions } from "@/features/sessions/LifecycleActions";
 import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
 import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
@@ -34,6 +38,9 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   const routes = policy === "prohibited" ? null : await getSessionRoutes(s.id);
   const geometry = s.venue_id ? (await getSessionGeometry(s.id)).geometry : null;
   const participation = s.status === "draft" ? { data: null, failed: false } : await getOrganizerParticipation(s.id);
+  // Arrival verification and the explicit Start control (Phase 6 M4). Only before the session starts.
+  const preStart = s.status === "published" || s.status === "open" || s.status === "full";
+  const arrivals = preStart ? await getArrivalBoard(s.id) : { data: null, failed: false };
   const routeBlocked = publishBlockedByRoute(s.category, !!routes?.linked);
   // Countdown and directions (Phase 6 M3). Private data is fetched only while directions can be shown: open/full/in_progress and before ends_at, by the server clock.
   const serverNow = serverNowMs();
@@ -59,7 +66,11 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
       <SessionLogistics status={s.status} startsAt={s.starts_at} endsAt={s.ends_at} serverNow={serverNow}
         destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
         hasRoute={!!routes?.linked} route={linkedRoute.route} provider={resolveMapProvider()} />
-      <OrganizerPanel sessionId={s.id} status={s.status} capacity={s.capacity} data={participation.data} failed={participation.failed} />
+      {preStart && <AutoRefresh />}
+      {arrivals.failed && <p role="alert" className="border border-signal p-3 text-sm">{(await getTranslations("arrival.board"))("loadFailed")}</p>}
+      {arrivals.data && <ArrivalBoard sessionId={s.id} startsAt={s.starts_at} endsAt={s.ends_at} data={arrivals.data} />}
+      <OrganizerPanel sessionId={s.id} status={s.status} capacity={s.capacity} data={participation.data} failed={participation.failed}
+        checkInOpen={!!arrivals.data?.opened} absentIds={arrivals.data ? absentOf(arrivals.data).map((p) => p.participant_id) : []} />
       {routes && policy !== "prohibited" && <RouteSection sessionId={s.id} policy={policy} canEdit={canEditRoute(s.category, s.status)} linked={routes.linked} available={routes.available} failed={routes.failed} />}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("detail.schedule")}</h2>
         {([["start", s.starts_at], ["end", s.ends_at]] as const).map(([k, iso]) => (

@@ -6,6 +6,8 @@ export function mapJoinError(err: { code?: string; message?: string } | null | u
   const m = (err?.message ?? "").toLowerCase();
   if (err?.code === "42501") return "participation.err.signIn";
   if (err?.code === "P0002") return "participation.err.notFound";
+  if (m.includes("check-in has opened")) return "participation.err.checkInOpen";
+  if (m.includes("after the arrival deadline")) return "participation.err.beforeDeadline";
   if (m.includes("session is full")) return "participation.err.full";
   if (m.includes("not accepting")) return "participation.err.notOpen";
   if (m.includes("already a participant")) return "participation.err.already";

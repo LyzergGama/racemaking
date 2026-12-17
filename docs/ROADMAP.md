@@ -1,6 +1,6 @@
 # RaceMAKING roadmap
 
-Authoritative for phase and milestone status. Last updated 6 Dec 2026 (branch `feat/phase5-m6a-venue-administration`, base `main` at `d50904e`).
+Authoritative for phase and milestone status. Last updated 16 Dec 2026 (branch `feat/phase6-m4-arrival-verification`, base `main` at `defcf13`). Phase 5 sections below are historical and were not revised in that update.
 
 Status labels: **Done**, **In progress**, **Planned** (named in the repository, scope not yet specified), **Undefined** (no definition exists in the repository). Where a statement comes from a source other than a committed file, the source is named. Design detail lives in the ADRs, not here.
 
@@ -15,6 +15,13 @@ Status labels: **Done**, **In progress**, **Planned** (named in the repository, 
 | 4 | Interactive map, geocoding adapters, route editor and route pages | ADR 0007, 0008 |
 
 Phases 0-4 are on `main` (tip `a057238`, 1 Dec 2026). Local validation reported in `docs/phase1-report.md`: unit 20/20, pgTAP 73/73, Playwright 15/15. Supabase is local only; nothing is hosted.
+
+## Phase 6: session participation (in progress)
+- **M1: join requests, participants, private access (Done, #8).** ADR 0014.
+- **M2: participation screens (Done, #9).** ADR 0015.
+- **M3: countdown and directions (Done, #10, `defcf13`).** ADR 0016. Application code only.
+- **M4: arrival verification and session start control (implemented on branch `feat/phase6-m4-arrival-verification`, base `defcf13`, not committed or merged).** ADR 0017. Organizer-opened check-in, foreground one-shot GPS check-in (default 100 m, 50-500 m), audited manual verification, shared +5 minute extensions (max 6), removal rules, in-app notifications, explicit Start gated by arrivals. Three forward-only migrations (`20261215000001-3`).
+- **Tracked, not scheduled: pre-production security remediation E.** Participant RPCs still serve the private meeting point and route after `ends_at` until `expire_sessions` runs. See `docs/gap-db-expiry-access.md`. Needs an owner decision; M4 does not change it.
 
 ## Phase 5: sessions and approved venues (in progress)
 
