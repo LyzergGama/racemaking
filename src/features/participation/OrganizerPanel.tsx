@@ -44,13 +44,15 @@ function OpenRegistration({ sessionId }: { sessionId: string }) {
  * Organizer-only. Shows capacity and seats, the pending requests with approve/reject, and the active participants with removal. The database decides
  * every outcome (capacity is checked atomically on approval); this only hides controls that cannot apply.
  */
-export function OrganizerPanel({ sessionId, status, capacity, data, failed }: {
+export function OrganizerPanel({ sessionId, status, capacity, data, failed, checkInOpen = false, absentIds = [] }: {
   sessionId: string; status: SessionStatus; capacity: number; data: OrganizerParticipation | null; failed: boolean;
+  /** M4: the roster is frozen once check-in opens; absent riders are removed from the arrival board (after the deadline). */
+  checkInOpen?: boolean; absentIds?: string[];
 }) {
   const t = useTranslations("participation.organizer");
   const taken = data?.active.length ?? 0;
   const left = seatsLeft(capacity, taken);
-  const decidable = status === "open" || status === "full";
+  const decidable = (status === "open" || status === "full") && !checkInOpen;
   const removable = status === "open" || status === "full" || status === "in_progress";
   return (
     <section aria-label={t("title")} className="space-y-4">
@@ -62,7 +64,7 @@ export function OrganizerPanel({ sessionId, status, capacity, data, failed }: {
         {data && <DataRow k={t("seatsLeft")} v={String(left)} />}
       </div>
       {data && status !== "draft" && left === 0 && <p role="status" className="border border-signal p-3 text-sm text-signal">{t("fullBanner")}</p>}
-      {canOpenRegistration(status) && (
+      {canOpenRegistration(status) && !checkInOpen && (
         <div className="space-y-2"><p className="text-sm text-ash">{t("openHint")}</p><OpenRegistration sessionId={sessionId} /></div>
       )}
       {status === "draft" && <p className="text-sm text-ash">{t("draftHint")}</p>}
@@ -83,7 +85,7 @@ export function OrganizerPanel({ sessionId, status, capacity, data, failed }: {
                       <ApproveButton requestId={r.id} sessionId={sessionId} disabled={left === 0} />
                       <ConfirmAction action={rejectJoinRequest} fields={{ requestId: r.id, sessionId }} trigger={t("reject")} triggerClass="border-line text-bone" title={t("rejectTitle")} body={t("rejectBody")} confirm={t("rejectConfirm")} />
                     </div>
-                  ) : <p className="text-xs text-ash">{t("notDecidable")}</p>}
+                  ) : <p className="text-xs text-ash">{t(checkInOpen ? "checkInOpen" : "notDecidable")}</p>}
                   {decidable && left === 0 && <p className="text-xs text-signal">{t("approveFull")}</p>}
                 </li>
               ))}
@@ -101,7 +103,7 @@ export function OrganizerPanel({ sessionId, status, capacity, data, failed }: {
               {data.active.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 border border-line bg-graphite p-3">
                   <div className="min-w-0 space-y-1"><ApplicantInfo a={p.profile} /><StatusPill>{t("activeBadge")}</StatusPill></div>
-                  {removable && <ConfirmAction action={removeParticipant} fields={{ participantId: p.id, sessionId }} trigger={t("remove")} triggerClass="border-signal text-signal" title={t("removeTitle")} body={t("removeBody")} confirm={t("removeConfirm")} />}
+                  {removable && !(checkInOpen && absentIds.includes(p.id)) && <ConfirmAction action={removeParticipant} fields={{ participantId: p.id, sessionId }} trigger={t("remove")} triggerClass="border-signal text-signal" title={t("removeTitle")} body={t("removeBody")} confirm={t("removeConfirm")} />}
                 </li>
               ))}
             </ul>

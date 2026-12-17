@@ -85,6 +85,13 @@ q "update public.sessions set starts_at = now() + interval '1 hour', ends_at = n
 for i in 1 2 3; do q "insert into public.session_join_requests (session_id, requester_id) values ('$SID', '$(U $i)')" >/dev/null; done
 specs=("$ORG|select public.transition_session('$SID', 'in_progress');"); for i in 1 2 3; do R=$(q "select id from public.session_join_requests where session_id='$SID' and requester_id='$(U $i)'"); specs+=("$ORG|select public.approve_join_request('$R');"); done
 race /tmp/race4.out "${specs[@]}"
+# M4 (ADR 0017): an approval that wins the race leaves an unverified rider, so that start is refused. Never started with one unverified:
+ok "start vs approvals: never in progress with an unverified participant" $([ "$(q "select count(*) from public.sessions s join public.session_participants p on p.session_id=s.id and p.status='active' where s.id='$SID' and s.status='in_progress' and not exists (select 1 from public.session_arrivals a where a.participant_id=p.id)")" = "0" ] && echo 1 || echo 0)
+# If it was refused, the organizer verifies everyone admitted and starts again.
+if [ "$(q "select status from public.sessions where id='$SID'")" != "in_progress" ]; then
+  q "insert into public.session_arrivals (participant_id, session_id, method, verified_by) select id, session_id, 'manual', '$ORG' from public.session_participants where session_id='$SID' and status='active'" >/dev/null
+  "${P[@]}" -c "set role authenticated; select set_config('request.jwt.claim.sub','$ORG',false); select public.transition_session('$SID', 'in_progress');" >/dev/null
+fi
 ok "start vs approvals: the session is in progress" $([ "$(q "select status from public.sessions where id='$SID'")" = "in_progress" ] && echo 1 || echo 0)
 ok "start vs approvals: no request is left pending" $([ "$(q "select count(*) from public.session_join_requests where session_id='$SID' and status='pending'")" = "0" ] && echo 1 || echo 0)
 ok "start vs approvals: every membership has an approved request, every approved request has a membership" $([ "$(q "select (select count(*) from public.session_participants p join public.session_join_requests r on r.id = p.request_id where p.session_id='$SID' and r.status <> 'approved') + (select count(*) from public.session_join_requests r where r.session_id='$SID' and r.status='approved' and not exists (select 1 from public.session_participants p where p.request_id = r.id))")" = "0" ] && echo 1 || echo 0)

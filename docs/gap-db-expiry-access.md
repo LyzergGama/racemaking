@@ -1,6 +1,6 @@
 # Known gap: database access to private session data is not limited by `ends_at`
 
-Found while implementing Phase 6 M3 (branch `feat/phase6-m3-countdown-directions`, base `2cc0792`). Recorded here, not fixed: M3 allows no migration. Needs an owner decision before any change.
+Found while implementing Phase 6 M3 (branch `feat/phase6-m3-countdown-directions`, base `2cc0792`). Recorded here, not fixed: M3 allows no migration. Needs an owner decision before any change. **Update (Phase 6 M4):** tracked as pre-production remediation "E" in the roadmap. M4 adds an `ends_at` bound to its own new RPCs and to the start gate, but deliberately leaves `get_joined_session` and `get_joined_session_route` unchanged.
 
 ## What the database does today
 - `get_joined_session(p_id)` and `get_joined_session_route(p_session_id)` (migration `20261212000003`) return the precise meeting point and the full route to an **active participant** while `s.status in ('open', 'full', 'in_progress')`. They never look at `ends_at`.

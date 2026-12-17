@@ -151,6 +151,9 @@ select set_config('request.jwt.claim.sub', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee
 select isnt(public.get_joined_session('c8000001-0000-0000-0000-000000000000'), null, 'access while the session is full');
 reset role;
 update public.sessions set starts_at = now() + interval '1 hour', ends_at = now() + interval '5 hours' where id = 'c8000001-0000-0000-0000-000000000000';
+-- M4 (ADR 0017): a session starts only once every active participant is verified as arrived.
+insert into public.session_arrivals (participant_id, session_id, method, verified_by)
+  select id, session_id, 'manual', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' from public.session_participants where session_id = 'c8000001-0000-0000-0000-000000000000' and status = 'active';
 update public.sessions set status = 'in_progress' where id = 'c8000001-0000-0000-0000-000000000000';
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', true);
