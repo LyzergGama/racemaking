@@ -25,6 +25,7 @@ Labels: **Locked** (owner decision for Phase 6 M1), **Assumed** (chosen here to 
 - **A2 `open` accepts requests; `published` does not.** The organizer opens registration with the existing `transition_session(published -> open)`; no UI exposes it yet (`canPublish` already notes that `open` belongs to Phase 6). Requests to `full` sessions are refused; there is no waitlist.
 - **A3 Rejection and removal are final for that session.** A rejected person or a removed participant cannot ask again. Withdrawing or leaving does not block a new request.
 - **A4 Private access only while the session is `open`, `full` or `in_progress`.** After completion, cancellation or expiry the precise point and the route are no longer served, even though the membership row stays `active` as history.
+  - **Amended by remediation E (migration `20261224000001`, owner decision).** Access also ends exactly at `sessions.ends_at`: both functions add `and s.ends_at > now()`, so at `now() >= ends_at` they return `NULL` even for `in_progress`, with no grace period and without waiting for the status to change. This is private-access expiry only; session-status expiration (`expire_sessions`) and its scheduling are unchanged. See `docs/gap-db-expiry-access.md`.
 - **A5 Per-person cap of 20 pending requests.**
 - **A6 No free-text join message.** Avoids adding unmoderated text before Phase 8.
 - **A7 Participants do not see each other.** Only the organizer lists a session's participants.
@@ -37,4 +38,4 @@ Labels: **Locked** (owner decision for Phase 6 M1), **Assumed** (chosen here to 
 - Join requests are not public, but whether a person has requested a session is visible to that session's organizer, by design.
 
 ## Tests
-`supabase/tests/join_schema_rls.test.sql` (51), `join_lifecycle.test.sql` (103), `join_private_access.test.sql` (69), plus `supabase/tests/concurrency/join_capacity_race.sh` (13 checks over real concurrent connections; pgTAP cannot do this because it runs in one transaction). See the milestone report for what was executed and where.
+`supabase/tests/join_schema_rls.test.sql` (51), `join_lifecycle.test.sql` (103), `join_private_access.test.sql` (108), plus `supabase/tests/concurrency/join_capacity_race.sh` (13 checks over real concurrent connections; pgTAP cannot do this because it runs in one transaction). See the milestone report for what was executed and where.

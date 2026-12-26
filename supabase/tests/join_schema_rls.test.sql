@@ -117,7 +117,7 @@ update public.sessions set starts_at = now() + interval '1 hour', ends_at = now(
 update public.sessions set status = 'in_progress' where id = 'c6000005-0000-0000-0000-000000000000';
 select is((select count(*)::int from public.session_join_requests where session_id = 'c6000005-0000-0000-0000-000000000000' and status = 'closed'), 2, 'starting a session closes every pending request');
 select is((select status::text from public.session_join_requests where id = 'd6000001-0000-0000-0000-000000000000'), 'pending', 'requests of other sessions are untouched');
-select is((select count(*)::int from public.session_join_requests), 11, 'no request row was ever deleted by any of this');
+select is((select count(*)::int from public.session_join_requests where session_id in ('c6000001-0000-0000-0000-000000000000', 'c6000002-0000-0000-0000-000000000000', 'c6000003-0000-0000-0000-000000000000', 'c6000004-0000-0000-0000-000000000000', 'c6000005-0000-0000-0000-000000000000', 'c6000006-0000-0000-0000-000000000000', 'c6000007-0000-0000-0000-000000000000')), 11, 'no request row was ever deleted by any of this');
 
 -- Deleting a session (only possible for a draft, or by an administrator) takes its dependent rows with it.
 delete from public.sessions where id = 'c6000002-0000-0000-0000-000000000000';

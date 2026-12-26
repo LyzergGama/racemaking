@@ -1,7 +1,7 @@
 -- Phase 6 / M1 patch 3: participant access to the precise meeting point and the full route of ONE session; grant, revocation and privacy boundaries.
 -- Fixtures run as the test superuser; everything asserted runs as anon or authenticated.
 begin;
-select plan(69);
+select plan(108);
 insert into auth.users (id, raw_user_meta_data) values
  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '{"username":"pa_org"}'), ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '{"username":"pa_b"}'),
  ('cccccccc-cccc-cccc-cccc-cccccccccccc', '{"username":"pa_c"}'), ('dddddddd-dddd-dddd-dddd-dddddddddddd', '{"username":"pa_d"}'),
@@ -172,6 +172,92 @@ update public.sessions set status = 'cancelled' where id = 'c8000004-0000-0000-0
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'dddddddd-dddd-dddd-dddd-dddddddddddd', true);
 select is(public.get_joined_session('c8000004-0000-0000-0000-000000000000'), null, 'no private access to a cancelled session');
+
+-- ------------------------------------------------------------ strict expiry: private access ends exactly at ends_at (remediation E)
+-- Private-access expiry only. Session STATUS is never changed in this section (expire_sessions is not called and nothing is scheduled), so every denial below
+-- is caused by the clock alone, for a participant whose membership row stays active. now() is constant inside this transaction, which makes "exactly at
+-- ends_at" testable: ends_at = now() is the boundary, now() + 1 microsecond is the last instant of access, now() - 1 microsecond the first instant without.
+-- X1 open, X2 full, X3 in_progress; each convoy has its own linked route; B is an active participant of all three.
+reset role;
+insert into public.sessions (id, organizer_id, title, category, status, starts_at, ends_at, capacity, meeting_point, residential_confirmed) values
+ ('c8100001-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'PA expiry open', 'convoy', 'open', now() + interval '1 hour', now() + interval '5 hours', 5, 'SRID=4326;POINT(106.51111 -6.51111)', true),
+ ('c8100002-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'PA expiry full', 'convoy', 'open', now() + interval '1 hour', now() + interval '5 hours', 5, 'SRID=4326;POINT(106.52222 -6.52222)', true),
+ ('c8100003-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'PA expiry in progress', 'convoy', 'open', now() + interval '1 hour', now() + interval '5 hours', 5, 'SRID=4326;POINT(106.53333 -6.53333)', true);
+insert into public.routes (id, owner_id, session_id, title, geometry, waypoints) values
+ ('e8100001-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'c8100001-0000-0000-0000-000000000000', 'PA expiry route open', 'LINESTRING(106.51111 -6.51111,106.6 -6.6)', '[[106.51111,-6.51111],[106.6,-6.6]]'),
+ ('e8100002-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'c8100002-0000-0000-0000-000000000000', 'PA expiry route full', 'LINESTRING(106.52222 -6.52222,106.7 -6.7)', '[[106.52222,-6.52222],[106.7,-6.7]]'),
+ ('e8100003-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'c8100003-0000-0000-0000-000000000000', 'PA expiry route in progress', 'LINESTRING(106.53333 -6.53333,106.8 -6.8)', '[[106.53333,-6.53333],[106.8,-6.8]]');
+select public.pa_admit('c8100001-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+select public.pa_admit('c8100002-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+select public.pa_admit('c8100003-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+update public.sessions set status = 'full' where id = 'c8100002-0000-0000-0000-000000000000';
+-- M4 (ADR 0017): start gate needs every active participant verified as arrived.
+insert into public.session_arrivals (participant_id, session_id, method, verified_by)
+  select id, session_id, 'manual', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' from public.session_participants where session_id = 'c8100003-0000-0000-0000-000000000000' and status = 'active';
+update public.sessions set status = 'in_progress' where id = 'c8100003-0000-0000-0000-000000000000';
+
+-- Structure: the replacement keeps the security properties of 20261212000003.
+select is((select bool_and(p.prosecdef) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('get_joined_session', 'get_joined_session_route')), true, 'both participant functions are still SECURITY DEFINER');
+select is((select bool_and(p.proconfig @> array['search_path=""', 'row_security=off']) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('get_joined_session', 'get_joined_session_route')), true, 'both keep an empty search_path and row_security = off');
+select is((select bool_and(pg_get_userbyid(p.proowner) = 'postgres') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('get_joined_session', 'get_joined_session_route')), true, 'both are still owned by postgres');
+
+-- Time point 1: ends_at is one hour away. Access in every live status.
+update public.sessions set starts_at = now() - interval '2 hours', ends_at = now() + interval '1 hour' where id in ('c8100001-0000-0000-0000-000000000000', 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+select is(public.get_joined_session(v.sid) is not null, true, v.st || ', ends_at in 1 hour: the participant reads the session') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+select is(public.get_joined_session_route(v.sid) is not null, true, v.st || ', ends_at in 1 hour: the participant reads the route') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+
+-- Time point 2: the last microsecond before ends_at. Still allowed (no early cut-off).
+reset role;
+update public.sessions set ends_at = now() + interval '1 microsecond' where id in ('c8100001-0000-0000-0000-000000000000', 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+select is(public.get_joined_session(v.sid) is not null, true, v.st || ', 1 microsecond before ends_at: the session is still readable') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+select is(public.get_joined_session_route(v.sid) is not null, true, v.st || ', 1 microsecond before ends_at: the route is still readable') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+
+-- Time point 3: exactly at ends_at (ends_at = now()). Denied.
+reset role;
+update public.sessions set ends_at = now() where id in ('c8100001-0000-0000-0000-000000000000', 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+select is(public.get_joined_session(v.sid), null, v.st || ', exactly at ends_at: no session access') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+select is(public.get_joined_session_route(v.sid), null, v.st || ', exactly at ends_at: no route access') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+
+-- Time point 4: one microsecond after ends_at. Denied.
+reset role;
+update public.sessions set ends_at = now() - interval '1 microsecond' where id in ('c8100001-0000-0000-0000-000000000000', 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+select is(public.get_joined_session(v.sid), null, v.st || ', 1 microsecond after ends_at: no session access') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+select is(public.get_joined_session_route(v.sid), null, v.st || ', 1 microsecond after ends_at: no route access') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+
+-- Time point 5: one hour after ends_at. Denied; in_progress has no grace period (expire_sessions' 24 h in_progress window does not apply to private access).
+reset role;
+update public.sessions set ends_at = now() - interval '1 hour' where id in ('c8100001-0000-0000-0000-000000000000', 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000');
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+select is(public.get_joined_session(v.sid), null, v.st || ', 1 hour after ends_at: no session access') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+select is(public.get_joined_session_route(v.sid), null, v.st || ', 1 hour after ends_at: no route access') from (values ('c8100001-0000-0000-0000-000000000000'::uuid, 'open'), ('c8100002-0000-0000-0000-000000000000', 'full'), ('c8100003-0000-0000-0000-000000000000', 'in_progress')) v(sid, st);
+
+-- The denial is the clock alone: status and membership are unchanged, nothing expired the session.
+select is(array(select public.pa_status(x) from unnest(array['c8100001-0000-0000-0000-000000000000'::uuid, 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000']) x), array['open', 'full', 'in_progress'], 'after ends_at the statuses are still open, full and in_progress: access ended without any status expiration');
+reset role;
+select is((select count(*)::int from public.session_participants where session_id in ('c8100001-0000-0000-0000-000000000000', 'c8100002-0000-0000-0000-000000000000', 'c8100003-0000-0000-0000-000000000000') and user_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' and status = 'active'), 3, 'and B''s three memberships are still active');
+
+-- The organizer's access is not time-bound by this change.
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', true);
+select isnt(public.get_my_session('c8100003-0000-0000-0000-000000000000'), null, 'the organizer still reads their own in_progress session after ends_at');
+select isnt(public.get_route('e8100003-0000-0000-0000-000000000000'), null, 'and still reads the linked route');
+
+-- Access is decided live from the clock: moving ends_at back into the future restores it (nothing is stored, nothing is revoked).
+reset role;
+update public.sessions set ends_at = now() + interval '1 hour' where id = 'c8100003-0000-0000-0000-000000000000';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', true);
+select isnt(public.get_joined_session('c8100003-0000-0000-0000-000000000000'), null, 'extending ends_at restores session access immediately');
+select isnt(public.get_joined_session_route('c8100003-0000-0000-0000-000000000000'), null, 'and route access');
 reset role;
 select * from finish();
 rollback;
