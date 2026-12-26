@@ -36,7 +36,7 @@ Labels: **Locked** (from the M3 brief and ADRs 0014/0015), **Assumed** (chosen h
 - **C5 Organizer route display** reads the linked route through `get_route`; the existing link/unlink section is unchanged.
 
 ## Known limits
-- **Database expiry-access gap.** The participant RPCs gate on status, not on `ends_at`, and nothing schedules `expire_sessions` yet. Hiding after `ends_at` is therefore an application behaviour; the RPCs still answer until the status changes. Written up on its own, with options, in [`docs/gap-db-expiry-access.md`](../gap-db-expiry-access.md).
+- **Database expiry-access gap (closed by remediation E).** When this ADR was written the participant RPCs gated on status only, so hiding after `ends_at` was an application behaviour. Migration `20261224000001` now ends participant access in the database exactly at `ends_at`; the application's hiding remains as a second layer. Status expiration and its scheduling are separate and unchanged. See [`docs/gap-db-expiry-access.md`](../gap-db-expiry-access.md).
 - The countdown starts late by the delay between the server rendering the page and the browser running it (typically a second or two); the offset cannot separate the two. A device clock changed manually while the tab is open shifts the display until the next refresh.
 - A tab that already holds the route or point in memory keeps it in the page payload after the UI drops it; hiding is not revocation.
 - If the map provider is not configured the route is described but not drawn (same as before).

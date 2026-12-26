@@ -1,97 +1,551 @@
-# RaceMAKING roadmap
+# RaceMAKING — Project Roadmap
 
-Authoritative for phase and milestone status. Last updated 16 Dec 2026 (branch `feat/phase6-m4-arrival-verification`, base `main` at `defcf13`). Phase 5 sections below are historical and were not revised in that update.
+**Product:** RaceMAKING by DeadLast.ltd
+**Tagline:** FIND YOUR OPPONENT.
+**Market:** Indonesia
+**Last updated:** 26 December 2026
+**Current development branch:** `fix/m4-strict-participant-expiry`
+**Main baseline:** `6dc226f`
 
-Status labels: **Done**, **In progress**, **Planned** (named in the repository, scope not yet specified), **Undefined** (no definition exists in the repository). Where a statement comes from a source other than a committed file, the source is named. Design detail lives in the ADRs, not here.
+This document is the authoritative project roadmap. It distinguishes completed work, current remediation, planned product systems, infrastructure and launch readiness. Implementation details and binding architectural decisions belong in the corresponding Architecture Decision Records (ADRs).
 
-## Completed
+---
 
-| Phase | Scope | Record |
-|---|---|---|
-| 0 | Architecture and stack proposal, approved 30 Nov 2026. The original proposal document is not committed; ADRs 0001-0004 are its record. | ADR 0001-0004 |
-| 1 | Frontend shell with placeholder screens, Indonesian-only copy | `docs/phase1-report.md` |
-| 2 | Authentication, profiles, route guards | ADR 0005 |
-| 3 | Vehicle garage, modifications, private photo storage | ADR 0006 |
-| 4 | Interactive map, geocoding adapters, route editor and route pages | ADR 0007, 0008 |
+## 1. Product vision
 
-Phases 0-4 are on `main` (tip `a057238`, 1 Dec 2026). Local validation reported in `docs/phase1-report.md`: unit 20/20, pgTAP 73/73, Playwright 15/15. Supabase is local only; nothing is hosted.
+RaceMAKING is a mobile-first automotive motorsport platform that helps drivers and riders discover activities, organize sessions, connect with automotive communities and compete at approved venues.
 
-## Phase 6: session participation (in progress)
-- **M1: join requests, participants, private access (Done, #8).** ADR 0014.
-- **M2: participation screens (Done, #9).** ADR 0015.
-- **M3: countdown and directions (Done, #10, `defcf13`).** ADR 0016. Application code only.
-- **M4: arrival verification and session start control (implemented on branch `feat/phase6-m4-arrival-verification`, base `defcf13`, not committed or merged).** ADR 0017. Organizer-opened check-in, foreground one-shot GPS check-in (default 100 m, 50-500 m), audited manual verification, shared +5 minute extensions (max 6), removal rules, in-app notifications, explicit Start gated by arrivals. Three forward-only migrations (`20261215000001-3`).
-- **Tracked, not scheduled: pre-production security remediation E.** Participant RPCs still serve the private meeting point and route after `ends_at` until `expire_sessions` runs. See `docs/gap-db-expiry-access.md`. Needs an owner decision; M4 does not change it.
+It is **not** a dating application, general social-media platform or racing game.
 
-## Phase 5: sessions and approved venues (in progress)
+### Core product loop
 
-### M1: database core and hardening (Done)
-Commits `f8495cd` (sessions core) and `228ddd3` (hardening). Database only; no application code changed.
-- `sessions` table, status state machine, `transition_session`, RIDE/COMPETE grouping derived from category.
-- `approved_venues` (admin-curated, closed-course flag, permitted categories, evidence in a private bucket), `verify_venue`, `suspend_venue`.
-- Location privacy: trigger-derived `public_location` (venue location, or centre of a 0.05 degree grid cell), precise `meeting_point` owner-only, residential confirmation, 2 km venue proximity rule.
-- Hardening H1, M1, M2, M3, L1.
-- Tests: 190 pgTAP plans across six files (27+17+29+67+31+19), reported passing locally by the project owner. Not re-executed in the documentation checkpoint.
+**DISCOVER → CREATE → REQUEST → CONNECT → PARTICIPATE**
 
-### M2: discovery, route linkage, expiry (Done: implemented and validated on real local Supabase)
-Specification and decisions: **ADR 0009**. Scope:
-1. Public session discovery RPC with an explicit safe-column projection (public statuses: published, open, full).
-2. Public/private access boundaries for sessions.
-3. `routes.session_id` foreign key (`ON DELETE SET NULL`), owner-match validation, convoy-only eligibility.
-4. Privacy-safe public route exposure.
-5. Database expiry function with authorization (scheduling is Phase 9).
-6. Location-leakage regression tests, RLS and authorization tests.
-7. CI job that runs the pgTAP suite (see ADR 0009, "Testing requirements").
+### Primary navigation
 
-M2 is database-only, like M1. It does not change M1 behavior, including the 0.05 degree grid.
+- MAP
+- SESSIONS
+- CREATE
+- CHATS
+- PROFILE
 
-M2 implementation status (details and decisions: ADR 0009, "M2 implementation record"; hand-over: `docs/handover-phase5-m2.md`):
-- Done in the patch series: route-to-session link (scope item 3), public discovery (1, 2; `title`, `area_label` and `destination_label` withheld from the public projection since 3 Dec 2026, columns unchanged), expiry function (5), pgTAP CI job (7).
-- Scope item 4 (public route exposure) is implemented but **withheld at launch** (ADR 0009, Q2 amendment of 3 Dec 2026): EXECUTE on `get_public_session_route` is revoked from every role. Private routes stay owner-only; participant access is Phase 6.
-- Real Supabase validation: 414/414 pgTAP assertions pass across 12 test files on the local Supabase stack (PostgreSQL 17). `npm run db:reset` and `npm run db:test` passed, and GitHub Actions `check` and `database` jobs passed.
-- Open: Q3 (sparse areas), Q6, Q7 (rate limit), Q8.
+### Two sides of RaceMAKING
 
-### M3, M4, M5 (Done, merged to `main`)
-Per the repository history: M3 map discovery (#2), M4 session management (#3), M5 route and session integration (#4; convoy needs exactly one route to publish, community event optional, other categories prohibited). Their own records are the PR descriptions and `docs/m4-frontend-handover.md`.
+- **RIDE:** discover people, machines, routes, communities and activities.
+- **RACE:** compete at approved venues, record validated laps and build a competitive record.
 
-### M6: venue administration, track configurations, RACE SESSION enforcement (in progress)
-Design record: **ADR 0010**.
-- **M6-A: venue catalogue and administration (implemented on branch `feat/phase5-m6a-venue-administration`, not merged).** Separate `venues` catalogue with lifecycle (DRAFT, UNDER_REVIEW, APPROVED, REJECTED, SUSPENDED, ARCHIVED) and verification (UNVERIFIED, PARTIALLY_VERIFIED, VERIFIED) as independent fields, admin-only RPCs and RLS, append-only audit history, duplicate protection, reference coordinates only, links and verification sources, admin UI at `/admin/venues`, and 19 idempotent candidate seeds (names only). Sessions and `approved_venues` are unchanged.
-- **M6-B: venue boundaries and track configurations (implemented on branch `feat/phase5-m6b-boundaries-track-configurations`, not merged).** PostGIS boundary per venue, multiple track configurations per venue (layout, start/finish gate, direction), each with its own lifecycle, verification, evidence links and audit; approval gated on valid geometry, verified evidence and containment in the approved boundary; admin UI extends `/admin/venues`. No data seeded; no route matching or race authorization (M6-C). See [ADR 0011](adr/0011-venue-boundaries-track-configurations.md).
-- **M6-B: planned.** Verified geographic boundaries and actual track configurations (one venue, many configurations).
-- **M6-C: implemented on branch `feat/phase5-m6c-track-session-validation`, not merged.** Bridge `approved_venues.catalogue_venue_id`, `sessions.track_configuration_id`, PostgreSQL enforcement of approved venue + approved matching track configuration + boundary containment on create/publish/open/start, eligible venue/track picker. See ADR 0012. Public discovery also excludes competitive sessions whose venue, boundary or track is no longer eligible.
-- **M6-D: implemented, uncommitted.** Venue and track integration on session screens and the map. `get_session_venue_geometry` (public-safe boundary and, for eligible COMPETE sessions, the approved layout and gates), optional venue for RIDE, geometry on the owner detail page and the discovery map and sheet. No change to M6-C enforcement, RLS or grants. See [ADR 0013](adr/0013-session-venue-geometry-integration.md).
+### Session categories
 
-### Earlier note on M3 and later work (historical, superseded by the sections above)
-No milestone beyond M2 is defined in the repository. Evidence of remaining work, offered as candidates for the owner to confirm, not as commitments:
-- `/create` and `/sessions` are disabled placeholder pages; the map's discovery is RPC-backed (`src/features/map/discovery/`, `sessions_in_bounds`); the dev-only synthetic points were removed.
-- `supabase/seed.sql` notes an approved-venues sample arrives in Phase 5. M6-A adds in-app venue administration (`/admin/venues`); `approved_venues` itself still has no UI.
+- `track_session`
+- `drag_event`
+- `meet_up`
+- `convoy`
+- `track_day`
+- `community_event`
 
-## Planned
+**COMPETE:** `track_session`, `drag_event`, `track_day`
+**RIDE:** `meet_up`, `convoy`, `community_event`
 
-| Phase | Scope | Source |
-|---|---|---|
-| 6 | Join requests and approvals; participants (drives `open` <-> `full`); participant access to precise points and full routes. **M1 (database) is merged: see [ADR 0014](adr/0014-join-requests-and-participants.md). M2 (join requests UI: rider request/withdraw/leave, organizer approve/reject/remove, participant-only meeting point and route) is implemented, not merged: see [ADR 0015](adr/0015-join-requests-ui.md).** Notifications and any later milestone are not defined. | M1 migration header; ADR 0003; ADR 0014; ADR 0015 |
-| 7 | Not defined in the repository. A `/chats` placeholder page and a `message` rate-limit policy exist, but no phase assignment is recorded. | Undefined |
-| 8 | Reports and moderation | ADR 0006; ADR 0004 (removal of competitive-style challenges at non-venue locations) |
-| 9 | Scheduled execution of session expiry (the function itself is M2) | ADR 0009 |
+There is no `touring` session type.
 
-## Blockers to broader public alpha
+---
 
-Not blockers for M2 implementation, which targets local and closed testing.
-- **Rate limiting:** the limiter is a no-op (`src/lib/rate-limit/index.ts`); policies such as `session_create` exist but nothing enforces them. A real adapter is required before anonymous or open sign-up exposure. Not implemented in M2.
-- **Sparse-area location privacy:** decision pending (ADR 0009, Q3).
-- **CI coverage:** CI runs lint, typecheck, unit tests and build, plus a `database` job that runs pgTAP against local Supabase. Both `check` and `database` are required by the `main` branch ruleset. Playwright passed locally (15/15) but is not currently run in CI.
-- **Hosting:** none; Supabase is local.
-- **Map and geocoding terms:** a paid map plan and a self-hosted or alternative geocoder are needed for public launch (ADR 0007; terms to be re-checked before launch).
-- **Legal and policy documents:** no terms of service, privacy policy or moderation policy exist in the repository.
-- **Moderation:** Phase 8 is not started; free-text fields (title, description, labels) are unmoderated.
+## 2. Current project status
 
-## Housekeeping (unscheduled)
-- README still describes Phases 0-4 only apart from the link to this file.
-- `.env.example` lists only two of the map variables named in ADR 0007.
-- `src/proxy.ts` guards `/routes` and `/update-password` in addition to the paths listed in ADR 0005.
-- ADR 0008 says routes attach to "convoy and touring" categories; the schema has no touring category. ADR 0009 supersedes that wording: convoy only.
+| Area | Status |
+|---|---|
+| Architecture and application foundation | Complete |
+| Authentication and profiles | Complete |
+| Vehicle garage | Complete |
+| Interactive map and routes | Complete |
+| Session management | Complete |
+| Approved venue infrastructure | Complete |
+| Venue administration and track configurations | Complete |
+| Session discovery and privacy | Complete |
+| Session participation | Complete |
+| Arrival verification and start gates | Complete |
+| Strict participant private-access expiry | Implemented and locally validated; awaiting commit/merge |
+| Nearby discovery radius | Product decision: 100 km |
+| Vercel deployment | Deployed |
+| Hosted Supabase project | Configured; separate from local development |
+| Public launch readiness | Not ready |
 
-## Open decisions
-Tracked as Q1-Q8 in ADR 0009. Unresolved items are not to be guessed during implementation.
+A feature marked complete below refers to the implementation milestone. It does not imply that the entire product is ready for public launch.
+
+---
+
+## 3. Completed development
+
+### Phase 0 — Architecture and foundation
+**Status: DONE**
+
+- Product architecture and technical direction.
+- Initial database and authentication design.
+- Initial project structure.
+
+Records: ADR 0001–0004.
+
+### Phase 1 — Frontend foundation
+**Status: DONE**
+
+- Mobile-first frontend shell.
+- Initial navigation and placeholder screens.
+- Indonesian-market interface foundation.
+
+Record: `docs/phase1-report.md`.
+
+### Phase 2 — Authentication and profiles
+**Status: DONE**
+
+- Supabase authentication.
+- User profiles.
+- Protected routes and authentication flows.
+
+Record: ADR 0005.
+
+### Phase 3 — Vehicle garage
+**Status: DONE**
+
+- Vehicle profiles.
+- Vehicle modifications.
+- Private vehicle photo storage.
+- Garage-related permissions.
+
+Record: ADR 0006.
+
+### Phase 4 — Map and routes
+**Status: DONE**
+
+- Interactive map.
+- Geocoding adapters.
+- Route editor and route pages.
+- Map integration.
+
+Records: ADR 0007–0008.
+
+### Phase 5 — Sessions, discovery and approved venues
+**Status: DONE**
+
+#### M1 — Database core and hardening
+- Session schema and lifecycle.
+- Session state transitions.
+- RIDE/COMPETE classification.
+- Approved venue infrastructure.
+- Location privacy and authorization.
+- Venue verification and suspension.
+
+#### M2 — Discovery, route linkage and expiry
+- Public session discovery RPC.
+- Safe-column projections.
+- Session privacy boundaries.
+- Route-to-session relationships.
+- Public route exposure withheld by default.
+- Session expiry function.
+- Database authorization and regression tests.
+
+Scheduling `expire_sessions` remains future work.
+
+#### M3 — Map discovery
+- Map-based session discovery.
+- RPC-backed discovery.
+- Removal of development-only synthetic points.
+
+#### M4 — Session management
+- Session creation and management.
+- Session lifecycle integration.
+
+#### M5 — Route and session integration
+- Route/session relationships.
+- Convoy publication requirements.
+- Category-specific route eligibility.
+
+#### M6 — Venue administration and track integration
+- M6-A: venue catalogue and administration.
+- M6-B: venue boundaries and track configurations.
+- M6-C: competitive-session venue and track enforcement.
+- M6-D: venue geometry integration into session screens and map discovery.
+
+**Phase 5 is complete.**
+
+Records: ADR 0009–0013 and associated implementation documentation.
+
+### Phase 6 — Session participation
+**Status: M1–M4 DONE**
+
+#### M1 — Join requests and participants
+- Join requests and approval/rejection.
+- Participant records and membership lifecycle.
+- Capacity enforcement.
+- Participant-specific private access.
+
+Merged: PR #8.
+Record: ADR 0014.
+
+#### M2 — Participation experience
+- Rider join and withdrawal flows.
+- Organizer request management.
+- Approve/reject actions.
+- Participant removal and leaving.
+- Joined-session experience.
+
+Merged: PR #9.
+Record: ADR 0015.
+
+#### M3 — Countdown and directions
+- Session countdown.
+- Participant directions.
+- Session navigation experience.
+
+Merged: PR #10.
+Record: ADR 0016.
+
+#### M4 — Arrival verification and session start control
+- Organizer-controlled check-in.
+- Foreground, one-shot GPS check-in.
+- Default 100 m verification radius, configurable from 50–500 m.
+- Manual verification with audit history.
+- Shared deadline extensions.
+- Participant removal rules.
+- In-app notifications.
+- Explicit session start gated by arrival verification.
+
+Merged into `main` at `6dc226f` and subsequent Phase 6 integration history.
+Record: ADR 0017.
+
+---
+
+## 4. Current work — M4 Remediation E
+
+**Status: IMPLEMENTED — LOCAL VALIDATION PASSED — NOT YET MERGED**
+
+Branch: `fix/m4-strict-participant-expiry`
+
+### Strict participant private-access expiry
+
+Owner decision: participant access to private meeting-point information and full routes ends exactly at `sessions.ends_at`.
+
+Rules:
+
+- Access is denied when `now() >= ends_at`.
+- Applies to `open`, `full` and `in_progress` sessions.
+- No additional 24-hour grace period.
+- Organizer access remains unchanged.
+- This controls private data access; it does not automatically transition session status to `expired`.
+
+Implementation:
+
+- New forward-only migration: `20261224000001_participant_private_access_strict_expiry.sql`.
+- Updated `get_joined_session`.
+- Updated `get_joined_session_route`.
+- Updated regression tests and relevant documentation.
+
+Validation recorded:
+
+- Four pending migrations applied to local Supabase.
+- Arrival verification and strict-expiry database tests passed.
+- Database suite: 24 files, 1,213 assertions, PASS.
+- TypeScript typecheck: PASS.
+- Final lint, unit-test and production-build verification: pending.
+
+The original M1 migration remains untouched. This remediation has not been applied to hosted Supabase.
+
+Reference: `docs/gap-db-expiry-access.md`.
+
+---
+
+## 5. Planned product systems
+
+These are product-level roadmap systems, not claims of existing implementation. Their detailed acceptance criteria, security model and technical design must be documented before implementation.
+
+### Phase 7 — Nearby discovery and discovery experience
+**Status: PLANNED — radius decision confirmed**
+
+#### Location-based discovery
+
+- Default discovery is centered on the user's current location when permission is available.
+- Search radius: **100 km**.
+- Apply the radius consistently to nearby session discovery on MAP and SESSIONS.
+- Show distance from the user's discovery location.
+- Allow users to browse and filter relevant sessions within the radius.
+- Handle location permission denial and unavailable location without exposing a user's precise location publicly.
+- Keep public map markers coarse enough to preserve session-location privacy.
+
+The 100 km radius is a discovery boundary, not permission to expose exact meeting points or full routes. Private location details remain protected by the existing authorization rules.
+
+### Phase 8 — RACE session and lap timing
+**Status: PLANNED — major product system**
+
+RACE provides structured timing and competitive records at approved venues. It is not a public-road speed competition.
+
+#### Race session
+
+- Create or join a RACE session at an approved venue.
+- Reuse an eligible custom route and its track configuration.
+- Support a defined Start/Finish gate.
+- Use phone-only GPS/motion-based timing; mandatory external transponders are not required.
+- Record a rider's personal lap history.
+- Support shared GROUP session results.
+
+#### Continuous Start/Finish behavior
+
+- First valid crossing starts the timer.
+- Subsequent valid crossings record laps.
+- The timer continues running between laps; crossing the line does not stop the session timer.
+- Store lap results for review and validation.
+
+#### Timing and validation
+
+- Detect and record lap attempts.
+- Validate GPS/timing data before a lap can qualify for competitive rankings.
+- Reject invalid, incomplete or unreliable results from leaderboards.
+- Preserve personal timing history separately from public competitive records.
+- Define anti-cheat, GPS accuracy, device limitations and dispute handling before launch.
+
+#### RACE safety boundary
+
+- Competitive timing is restricted to approved venues and eligible track configurations.
+- Public-road RIDE routes must not become speed contests.
+- RIDE route completion time may be private personal information; it must not produce public rankings, winners or rewards for faster public-road driving.
+
+### Phase 9 — Route sharing and importing
+**Status: PLANNED**
+
+#### Route sharing
+
+- Share routes using a share code.
+- Import a route as an independent copy.
+- Preserve route geometry.
+- Preserve Start/Finish gate.
+- Preserve track configuration and sector checkpoints where present.
+- Keep the imported route independent from the original owner's route.
+
+#### Competitive approval boundary
+
+- Importing a route does not automatically grant competitive approval.
+- Competitive use still requires an approved venue and eligible track configuration.
+- Validate imported route data before it can be used for RACE timing.
+
+### Phase 10 — Groups and Guilds
+**Status: PLANNED**
+
+Groups/Guilds are automotive communities and competitive identities. They are not team-versus-team racing.
+
+#### Regular Groups
+
+- Discover and find members.
+- Build a community around automotive interests.
+- Group chat.
+- Group announcements.
+- Member list and membership management.
+
+#### Racing Groups
+
+- Racing-focused community identity.
+- Own group leaderboard/rankings.
+- Display group affiliation alongside eligible rider records.
+- Build a history of members' competitive achievements.
+
+#### Important competition rule
+
+Riders compete individually. Racing Groups provide identity and group rankings; they do **not** turn individual races into team-versus-team competitions.
+
+### Phase 11 — Global and weekly RACE leaderboards
+**Status: PLANNED**
+
+#### Permanent Top Global
+
+- Permanent all-time records.
+- Fastest validated laps.
+- Separate rankings by circuit and track configuration.
+- Historical records remain available.
+- Display rider and Racing Group affiliation where applicable.
+
+#### Weekly leaderboards
+
+- Weekly rankings reset every week.
+- Rank each rider using their fastest valid lap recorded during that week.
+- Keep historical weekly results available after reset.
+- Separate rankings by circuit and track configuration.
+- Display Racing Group affiliation where applicable.
+
+#### Leaderboard integrity
+
+- Only validated laps count.
+- Invalid or unverified laps never qualify.
+- Personal lap history and public leaderboard records remain distinct.
+- Define ties, record corrections and moderation procedures before release.
+
+### Phase 12 — Reports and moderation
+**Status: PLANNED**
+
+- User reporting.
+- Session and route reporting.
+- Moderation workflow.
+- Administrative review.
+- Abuse prevention and enforcement.
+- Safety-related escalation and audit history.
+
+### Phase 13 — Scheduled session expiry
+**Status: PLANNED**
+
+- Schedule execution of the existing `expire_sessions` function.
+- Automate session lifecycle transitions.
+- Monitor scheduled execution and failures.
+- Test expiry behavior and recovery.
+
+The expiry function already exists. Scheduling it is separate work. Strict participant private-access expiry is governed by `sessions.ends_at` and does not wait for this scheduled status transition.
+
+---
+
+## 6. Infrastructure and deployment
+
+### Local development
+
+Local Supabase remains the primary development environment.
+
+Services include:
+
+- Local Supabase API.
+- PostgreSQL.
+- Supabase Studio.
+- Mailpit.
+- Local authentication and database testing.
+
+Validate database changes locally before considering hosted deployment.
+
+### Hosted infrastructure
+
+**Frontend**
+- Vercel: `https://racemaking.vercel.app`
+
+**Backend**
+- Hosted Supabase project is configured.
+- Hosted and local data are deliberately separate.
+- Cloud is not an automatic mirror of local development.
+- Do not apply local migrations to hosted Supabase without explicit release approval.
+
+### Mapping
+- MapLibre.
+- MapTiler.
+- Geocoding integration.
+
+Production mapping is deployed and working.
+
+### Future Android application
+**Status: PLANNED**
+
+- Capacitor packaging.
+- Android application testing.
+- Native platform integration where necessary.
+- Release preparation.
+
+The web application remains the primary development target.
+
+---
+
+## 7. Public launch blockers
+
+Deployment does not mean public-launch readiness.
+
+### Security and abuse prevention
+- Replace the current no-op rate limiter with a real implementation.
+- Enforce rate-limit policies.
+- Review authentication and signup protections.
+- Verify RLS policies and RPC permissions.
+- Review location privacy and abuse scenarios.
+
+### Location privacy
+- Resolve sparse-area location privacy decision Q3 in ADR 0009.
+- Revalidate public and private location projections.
+- Ensure the 100 km discovery radius does not weaken precise-location protections.
+
+### RACE integrity and safety
+Before competitive release:
+- Define GPS accuracy and validation thresholds.
+- Define anti-cheat and result-dispute procedures.
+- Restrict competitive timing to approved venues/configurations.
+- Ensure public-road RIDE activities cannot generate competitive speed rankings.
+
+### Communication and moderation
+- Implement reporting and moderation.
+- Define acceptable-use and abuse-handling processes.
+- Define group ownership, membership and moderation permissions.
+
+### Legal and policy
+- Terms of Service.
+- Privacy Policy.
+- Moderation policy.
+
+### Email delivery
+- Configure a verified production email sender.
+- Validate signup, recovery and authentication email delivery.
+
+### Testing and operational readiness
+- Maintain passing database tests.
+- Maintain passing unit tests, typecheck, lint and production build.
+- Evaluate Playwright CI integration.
+- Verify production environment configuration.
+- Establish deployment and database migration procedures.
+- Test recovery and operational failure scenarios.
+
+### Mapping and geocoding
+- Review provider pricing and usage limits.
+- Confirm production terms.
+- Confirm geocoding provider suitability before public launch.
+
+---
+
+## 8. Housekeeping
+
+- Update README to reflect current development beyond Phases 0–4.
+- Reconcile `.env.example` with actual environment variables.
+- Review historical ADR wording against current session categories.
+- Keep roadmap statuses aligned with merged Git history.
+- Keep local and hosted database migration histories documented.
+- Remove obsolete implementation notes when superseded by newer ADRs.
+
+---
+
+## 9. Development workflow and engineering standards
+
+These standards apply to manual development and coding agents.
+
+1. Establish the current Git baseline before changing code.
+2. Work in isolated feature branches or Git worktrees.
+3. Define implementation scope and acceptance criteria.
+4. Preserve existing database data and security boundaries.
+5. Use forward-only migrations for database changes.
+6. Run relevant automated tests.
+7. Perform independent code and security review.
+8. Require human approval for sensitive changes.
+9. Verify the final diff before committing.
+10. Merge through reviewed pull requests.
+
+Coding agents may assist with implementation, testing, documentation and review. They do not replace architectural decisions, security review or owner approval.
+
+Repository: https://github.com/LyzergGama/racemaking
+
+---
+
+## 10. Open architectural decisions
+
+Unresolved decisions remain tracked in ADR 0009 as Q1–Q8.
+
+Review relevant decisions before implementation. Developers and agents must not invent decisions to fill gaps.
+
+New systems in Phases 7–13 require their own implementation plans and, where appropriate, ADRs before coding begins.
+
+---
+
+## 11. Roadmap status definitions
+
+| Status | Meaning |
+|---|---|
+| DONE | Implementation completed and merged |
+| IMPLEMENTED | Code exists but may not yet be merged |
+| VALIDATED | Relevant tests or verification completed |
+| IN PROGRESS | Active development |
+| PLANNED | Future work not yet implemented |
+| UNDEFINED | No approved implementation scope exists |
+
+**Project principle:** A feature is not complete merely because code exists. Implementation, validation, security review and merge status must be recorded separately.

@@ -1,34 +1,42 @@
-# Known gap: database access to private session data is not limited by `ends_at`
+# Database access to private session data and `ends_at` (remediation E)
 
-Found while implementing Phase 6 M3 (branch `feat/phase6-m3-countdown-directions`, base `2cc0792`). Recorded here, not fixed: M3 allows no migration. Needs an owner decision before any change. **Update (Phase 6 M4):** tracked as pre-production remediation "E" in the roadmap. M4 adds an `ends_at` bound to its own new RPCs and to the start gate, but deliberately leaves `get_joined_session` and `get_joined_session_route` unchanged.
+**Status: closed for participants by migration `20261224000001_participant_private_access_strict_expiry.sql`** (branch `fix/m4-strict-participant-expiry`). Found in Phase 6 M3, tracked through M4 as pre-production remediation "E", decided by the owner, fixed here.
 
-## What the database does today
-- `get_joined_session(p_id)` and `get_joined_session_route(p_session_id)` (migration `20261212000003`) return the precise meeting point and the full route to an **active participant** while `s.status in ('open', 'full', 'in_progress')`. They never look at `ends_at`.
-- Status moves to `expired` only through `expire_sessions(p_limit)` (migration `20261202000006`), and that function is granted to `service_role` only. Its own header says: "Scheduling is Phase 9; until then an operator can run this by hand". The repository schedules nothing (no `pg_cron` job, no edge function, no config).
-- `expire_sessions` expires `open` and `full` sessions once `ends_at < now()`, but an `in_progress` session only once `ends_at` is **more than 24 hours** in the past.
-- `get_my_session` (organizer) has no status or time gate by design; it is the organizer's own data and is not part of this gap.
+**Owner decision (locked):** a participant's access to the precise meeting point and the full route ends exactly at `sessions.ends_at`. At `now() >= ends_at` access is denied, including for `in_progress` sessions. No grace period.
 
-## What that means
-| Session state | After `ends_at`, an active participant calling the RPC directly |
-|---|---|
-| `open` / `full`, `expire_sessions` not yet run | still receives the precise point and the route, for as long as the job has not run (today: until an operator runs it) |
-| `in_progress` | still receives them for at least 24 hours after `ends_at`, even if the job runs on time |
-| `expired`, `completed`, `cancelled` | no access (status gate works) |
+## Two different things, kept apart
+| | Private-access expiry (this document) | Session-status expiration and scheduling |
+|---|---|---|
+| What it controls | whether `get_joined_session` / `get_joined_session_route` answer | whether `sessions.status` becomes `expired` |
+| Decided by | the clock, on every call: `s.ends_at > now()` | `expire_sessions(p_limit)` when someone runs it |
+| Needs a job | no | yes, and none exists (Phase 9 plans one) |
+| Changed by remediation E | **yes** | **no**: `expire_sessions` is untouched, nothing is scheduled |
+| `in_progress` after `ends_at` | denied at once | still `in_progress` until `ends_at` is more than 24 h past and the function is run |
 
-This contradicts the intent recorded in ADR 0014 A4 ("after completion, cancellation or expiry the precise point and the route are no longer served"): the intent holds only once the status has changed, and the status change is not automatic.
+Access therefore ends at `ends_at` whether or not the status has changed or `expire_sessions` has ever run. The status keeps its own rules (capacity, discovery, request closing, the 24 h `in_progress` window); this change neither shortens nor depends on them.
 
-## What M3 does about it, and what it does not
-- The application hides directions, the route and (on the participant page) the precise point from `ends_at`, using the server clock, and does not fetch them after that moment. See ADR 0016.
-- This is a presentation rule. It does not stop a participant who calls the RPC themselves with their own session token, and it does not clear data a page already holds.
-- Exposure is limited to people who were already approved participants of that very session and who could see the data during the event. The risk is retention and re-use after the event (for example a private meeting point at someone's home), not access by outsiders. Pending, rejected, removed and left people never had access.
+## What was wrong
+`get_joined_session(p_id)` and `get_joined_session_route(p_session_id)` (migration `20261212000003`) returned the precise point and the route to an active participant while `s.status in ('open', 'full', 'in_progress')` and never read `ends_at`. Status moves to `expired` only through `expire_sessions`, which is granted to `service_role` only and is not scheduled; for `in_progress` it waits until `ends_at` is more than 24 hours past. So after the event a participant calling the RPC directly with their own token kept receiving the data for as long as the job had not run, and for at least 24 hours for `in_progress`. This contradicted ADR 0014 A4.
 
-## Options (none applied)
-1. **Time-bound the two participant RPCs.** Add `and s.ends_at > now()` to both. Smallest change, closes every row above for participants. Decide whether `in_progress` keeps its 24 h grace for *viewing* (it exists so that an overrunning event stays usable); if so the predicate would be `s.status <> 'in_progress' and s.ends_at > now()` or `s.ends_at > now() - interval '24 hours'` for `in_progress`. Needs `join_private_access.test.sql` cases for the boundary.
-2. **Schedule `expire_sessions`** (Phase 9 already plans it). Closes the `open`/`full` rows within one interval; does nothing for the `in_progress` grace.
-3. Both. The RPC bound is exact; the schedule keeps statuses honest for everything else (capacity slots, discovery, request closing).
+## What changed
+- New forward-only migration replaces the two functions with `create or replace` and adds `and s.ends_at > now()` to each access predicate. The original migration is not edited.
+- JSON projections, joins, authorization checks, `SECURITY DEFINER`, empty `search_path`, `row_security = off`, owner `postgres` and grants (`EXECUTE` revoked from `public` and `anon`, granted to `authenticated`) are unchanged; owner, ACL, signature and configuration were compared before and after on a database built from the previous migrations and are identical.
+- `now()` is the transaction start time. `ends_at > now()` is true strictly before `ends_at` and false at `ends_at` and after. `NULL` remains the only answer for "no access", so there is no existence oracle.
+- Not touched: `get_my_session` and `get_route` (organizer), `expire_sessions`, any scheduler, any application code.
 
-Not recommended: changing `get_my_session`. The organizer owns that data and needs it to edit and to review a finished session.
+## Resulting behaviour
+| Session state | Participant, before `ends_at` | Participant, at or after `ends_at` |
+|---|---|---|
+| `open`, `full`, `in_progress` | access | **denied**, whether or not the status has changed |
+| `expired`, `completed`, `cancelled`, other | denied | denied |
+| Organizer (`get_my_session`, `get_route`) | unchanged | unchanged (the organizer owns that data) |
 
-## Related, smaller notes
-- `serverNowMs` in the app is the Next.js server clock; the database decides with its own `now()`. A skew between them moves the app's hiding point by that amount (see ADR 0016, C2).
-- Closing the gap in SQL should reuse the same boundary the app uses: hidden at `now >= ends_at`, visible at `now < ends_at`.
+The participant page receives `null` and shows its existing "no access" panel with the person's own request state. The application's own hiding at `ends_at` (ADR 0016) stays as a second layer and as a way to drop data from a tab that is already open.
+
+## Tests
+`supabase/tests/join_private_access.test.sql` (plan 108, 39 new): for `open`, `full` and `in_progress` and for both functions, access 1 hour before `ends_at` and 1 microsecond before it; denial exactly at `ends_at`, 1 microsecond after, and 1 hour after (no `in_progress` grace); statuses and memberships unchanged afterwards (the denial is the clock alone); organizer access unchanged; access returns when `ends_at` is moved back into the future; `SECURITY DEFINER`, `search_path` and `row_security` settings and ownership are asserted. Run against the previous functions, the 18 time-based denials fail; with `>=` instead of `>` 6 fail; with a one-minute grace 12 fail.
+
+## Remaining limits
+- The database decides with its own `now()`; the application hides with the Next.js server clock (ADR 0016, C2). A skew between them moves only the application's hiding point.
+- Nothing revokes data a client already holds: a page or tab that fetched the point before `ends_at` still has it in memory.
+- Scheduling `expire_sessions` stays a Phase 9 item. It is no longer needed to end private access, but statuses stay stale (`open`/`full`/`in_progress` after the event) until it runs.
