@@ -16,8 +16,8 @@ afterEach(() => {
 
 describe("useNearbyDiscovery", () => {
   it("acquires GPS once on entry and queries sessions_nearby with the fixed origin", async () => {
-    const reader: DiscoveryLocationReader = vi.fn(async () => ({ ok: true, origin: origin(-6.2, 106.82, 1000) }));
-    const fetcher: DiscoveryFetcher = vi.fn(async () => nearbyResult([session()]));
+    const reader = vi.fn<DiscoveryLocationReader>(async () => ({ ok: true, origin: origin(-6.2, 106.82, 1000) }));
+    const fetcher = vi.fn<DiscoveryFetcher>(async () => nearbyResult([session()]));
 
     const { result } = renderHook(() => useNearbyDiscovery(NO_FILTERS, "distance", true, { reader, fetcher }));
     await waitFor(() => expect(result.current.state.status).toBe("ready"));
@@ -29,10 +29,10 @@ describe("useNearbyDiscovery", () => {
 
   it("makes zero RPC calls when GPS is denied or unavailable, and recovers on retryLocation", async () => {
     let allow = false;
-    const reader: DiscoveryLocationReader = vi.fn(async () =>
+    const reader = vi.fn<DiscoveryLocationReader>(async () =>
       allow ? { ok: true, origin: origin(-6.2, 106.82, 2000) } : { ok: false, reason: "denied" },
     );
-    const fetcher: DiscoveryFetcher = vi.fn(async () => nearbyResult([session()]));
+    const fetcher = vi.fn<DiscoveryFetcher>(async () => nearbyResult([session()]));
 
     const { result } = renderHook(() => useNearbyDiscovery(NO_FILTERS, "distance", true, { reader, fetcher }));
     await waitFor(() => expect(result.current.originState.status).toBe("error"));
@@ -48,8 +48,8 @@ describe("useNearbyDiscovery", () => {
 
   it("refreshLocation requests fresh GPS and re-queries the new origin", async () => {
     let seq = 0;
-    const reader: DiscoveryLocationReader = vi.fn(async () => ({ ok: true, origin: origin(-6.2 - seq * 0.5, 106.82, ++seq * 1000) }));
-    const fetcher: DiscoveryFetcher = vi.fn(async () => nearbyResult([session()]));
+    const reader = vi.fn<DiscoveryLocationReader>(async () => ({ ok: true, origin: origin(-6.2 - seq * 0.5, 106.82, ++seq * 1000) }));
+    const fetcher = vi.fn<DiscoveryFetcher>(async () => nearbyResult([session()]));
 
     const { result } = renderHook(() => useNearbyDiscovery(NO_FILTERS, "distance", true, { reader, fetcher }));
     await waitFor(() => expect(result.current.state.status).toBe("ready"));

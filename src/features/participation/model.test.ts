@@ -61,11 +61,13 @@ describe("request eligibility", () => {
     expect(canRequestJoin({ kind: "rejected" }, "open")).toBe(false);
     expect(canRequestJoin({ kind: "removed" }, "open")).toBe(false);
   });
-  it("never for published, full, started or ended sessions", () => {
+  it("never for published, full, started, ended, or frozen (check-in open) sessions", () => {
     for (const s of ["draft", "published", "full", "in_progress", "completed", "cancelled", "expired"] as const) expect(canRequestJoin({ kind: "none" }, s)).toBe(false);
+    expect(canRequestJoin({ kind: "none" }, "open", false)).toBe(false);
+    expect(canRequestJoin({ kind: "withdrawn" }, "open", false)).toBe(false);
   });
   it("registration phase and seat maths", () => {
-    expect(registrationPhase("published")).toBe("not_open_yet"); expect(registrationPhase("open")).toBe("open"); expect(registrationPhase("full")).toBe("full");
+    expect(registrationPhase("published")).toBe("not_open_yet"); expect(registrationPhase("open")).toBe("open"); expect(registrationPhase("open", false)).toBe("frozen"); expect(registrationPhase("full")).toBe("full");
     expect(registrationPhase("in_progress")).toBe("closed"); expect(registrationPhase("cancelled")).toBe("closed");
     expect(seatsLeft(10, 4)).toBe(6); expect(seatsLeft(2, 5)).toBe(0);
     expect(canOpenRegistration("published")).toBe(true); expect(canOpenRegistration("draft")).toBe(false); expect(canOpenRegistration("full")).toBe(false); expect(canOpenRegistration("open")).toBe(false);

@@ -38,7 +38,7 @@ describe("readDiscoveryLocationOnce", () => {
   it("reads one-shot foreground position via getCurrentPosition and never calls watchPosition", async () => {
     mockSecure(true);
     const watchPosition = vi.fn();
-    const getCurrentPosition = vi.fn((ok: PositionCallback) => {
+    const getCurrentPosition = vi.fn((ok: PositionCallback, _err?: PositionErrorCallback | null, _opts?: PositionOptions) => {
       ok({ coords: { latitude: -6.2, longitude: 106.82 } } as GeolocationPosition);
     });
     mockGeo({ getCurrentPosition, watchPosition });
