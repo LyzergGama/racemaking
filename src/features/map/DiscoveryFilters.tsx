@@ -33,9 +33,12 @@ export function DiscoveryFilters({
   const t = useTranslations("discovery");
   return (
     <div id={id} role="group" aria-label={t("filtersTitle")} className="space-y-3 border border-line bg-graphite p-3">
-      <label className="block">
-        <TechLabel>{t("fCategory")}</TechLabel>
+      <div>
+        <label htmlFor={`${id}-category`} className="block">
+          <TechLabel>{t("fCategory")}</TechLabel>
+        </label>
         <select
+          id={`${id}-category`}
           className={selectCls}
           value={filters.category ?? ""}
           onChange={(e) => onChange({ ...filters, category: (e.target.value || null) as SessionCategory | null })}
@@ -45,10 +48,13 @@ export function DiscoveryFilters({
             <option key={c} value={c}>{t(`category.${c}`)}</option>
           ))}
         </select>
-      </label>
-      <label className="block">
-        <TechLabel>{t("fVehicle")}</TechLabel>
+      </div>
+      <div>
+        <label htmlFor={`${id}-vehicle`} className="block">
+          <TechLabel>{t("fVehicle")}</TechLabel>
+        </label>
         <select
+          id={`${id}-vehicle`}
           className={selectCls}
           value={filters.vehicleKind ?? ""}
           onChange={(e) => onChange({ ...filters, vehicleKind: (e.target.value || null) as VehicleKind | null })}
@@ -58,10 +64,13 @@ export function DiscoveryFilters({
             <option key={v} value={v}>{t(`vehicle.${v}`)}</option>
           ))}
         </select>
-      </label>
-      <label className="block">
-        <TechLabel>{t("fWithin")}</TechLabel>
+      </div>
+      <div>
+        <label htmlFor={`${id}-within`} className="block">
+          <TechLabel>{t("fWithin")}</TechLabel>
+        </label>
         <select
+          id={`${id}-within`}
           className={selectCls}
           value={filters.within ?? ""}
           onChange={(e) => onChange({ ...filters, within: (e.target.value || null) as TimeWindow | null })}
@@ -71,11 +80,14 @@ export function DiscoveryFilters({
             <option key={w} value={w}>{t(`within.${w}`)}</option>
           ))}
         </select>
-      </label>
+      </div>
       {sort && onSortChange && (
-        <label className="block">
-          <TechLabel>{t("fSort")}</TechLabel>
+        <div>
+          <label htmlFor={`${id}-sort`} className="block">
+            <TechLabel>{t("fSort")}</TechLabel>
+          </label>
           <select
+            id={`${id}-sort`}
             className={selectCls}
             value={sort}
             onChange={(e) => onSortChange(e.target.value as DiscoverySort)}
@@ -84,7 +96,7 @@ export function DiscoveryFilters({
               <option key={s} value={s}>{t(`sort.${s}`)}</option>
             ))}
           </select>
-        </label>
+        </div>
       )}
       <button
         type="button"
