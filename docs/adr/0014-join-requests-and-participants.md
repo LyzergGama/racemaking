@@ -29,6 +29,7 @@ Labels: **Locked** (owner decision for Phase 6 M1), **Assumed** (chosen here to 
 - **A5 Per-person cap of 20 pending requests.**
 - **A6 No free-text join message.** Avoids adding unmoderated text before Phase 8.
 - **A7 Participants do not see each other.** Only the organizer lists a session's participants.
+  - **Cross-reference (ADR 0019, planned Phase 8 — A7 preserved):** Participant anonymity is preserved without exception across join requests, participant lists, arrivals, `get_joined_session`, and Phase 8 shared results. `get_session_race_results` shows ranked anonymous competitors (`rank`, `is_me` only — zero usernames, aliases, names, UUIDs, avatars, or verification levels) for riders who arm timing and record at least one valid lap, visible only to the organizer and `active` or voluntarily `left` participants (never `removed` participants).
 - **A8 Removal and leaving are refused after a session ended** (history is not edited); they are allowed while it is `in_progress`.
 
 ## Known limits
