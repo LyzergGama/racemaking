@@ -1,2 +1,4 @@
 # ADR 0003: Location privacy
 Public discovery shows coarse or venue-level positions only. Precise meeting points and full routes are readable by the organizer and approved participants through RLS. Coarsening snaps to a grid in the database. No live tracking. Organizers confirm the place is not a private home.
+
+Cross-references: [ADR 0017](0017-arrival-verification-session-start.md) (one-shot foreground arrival check-in; coordinates discarded), [ADR 0018](0018-nearby-discovery.md) (one-shot foreground 100 km nearby discovery; coordinates in memory only), and [ADR 0019](0019-race-timing-architecture.md) (planned Phase 8 foreground-only, rider-armed closed-circuit lap timing at approved venues; raw coordinates discarded immediately after server validation; no background tracking and no live position sharing).

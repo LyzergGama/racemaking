@@ -4,8 +4,7 @@
 **Tagline:** FIND YOUR OPPONENT.
 **Market:** Indonesia
 **Last updated:** 29 December 2026
-**Current development branch:** `feat/phase7-nearby-discovery`
-**Main baseline:** `0becbdf`
+**Main baseline:** `957e0d7` (PR #13 merged)
 
 This document is the authoritative project roadmap. It distinguishes completed work, current remediation, planned product systems, infrastructure and launch readiness. Implementation details and binding architectural decisions belong in the corresponding Architecture Decision Records (ADRs).
 
@@ -61,13 +60,14 @@ There is no `touring` session type.
 | Session management | Complete |
 | Approved venue infrastructure | Complete |
 | Venue administration and track configurations | Complete |
-| Session discovery and privacy | Complete (Phase 5); Phase 7 nearby replacement in progress |
+| Session discovery and privacy | Complete (Phase 5 + Phase 7 M7-0–M7-5 merged in PR #13, `957e0d7`; M7-6 cutover deferred) |
 | Session participation | Complete |
 | Arrival verification and start gates | Complete |
 | Strict participant private-access expiry | Complete (merged in PR #12, `0becbdf`; not yet applied to hosted Supabase) |
-| Phase 7 nearby discovery (100 km fixed radius) | In progress (M7-0–M7-5 on `feat/phase7-nearby-discovery`; M7-6 cutover deferred) |
+| Phase 7 nearby discovery (100 km fixed radius) | Complete (M7-0–M7-5 merged in PR #13, `957e0d7`; M7-6 cutover deferred; not yet applied to hosted Supabase) |
+| Phase 8 RACE session and lap timing | Specification in review (M8-0: ADR 0019; M8-1–M8-5 planned, not implemented) |
 | Vercel deployment | Deployed |
-| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7 work) |
+| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8 work) |
 | Public launch readiness | Not ready |
 
 A feature marked complete below refers to the implementation milestone. It does not imply that the entire product is ready for public launch.
@@ -255,7 +255,7 @@ Reference: `docs/gap-db-expiry-access.md`.
 These distinguish active specification-backed implementation from planned product-level roadmap systems. Detailed acceptance criteria, security models and technical designs belong in their corresponding ADRs before implementation.
 
 ### Phase 7 — Nearby discovery and discovery experience
-**Status: IN PROGRESS — M7-0–M7-5 on branch `feat/phase7-nearby-discovery` (M7-6 cutover deferred)**
+**Status: DONE (M7-0–M7-5 merged in PR #13, `957e0d7`); M7-6 cutover deferred**
 
 Record: [ADR 0018](adr/0018-nearby-discovery.md).
 
@@ -273,39 +273,52 @@ Record: [ADR 0018](adr/0018-nearby-discovery.md).
 The 100 km radius is a discovery boundary, not permission to expose exact meeting points or full routes. Private location details remain protected by the existing authorization rules.
 
 ### Phase 8 — RACE session and lap timing
-**Status: PLANNED — major product system**
+**Status: PLANNED — M8-0 specification in review (M8-1–M8-5 not yet implemented)**
 
-RACE provides structured timing and competitive records at approved venues. It is not a public-road speed competition.
+Record: [ADR 0019](adr/0019-race-timing-architecture.md).
 
-#### Race session
+RACE provides structured, server-validated closed-circuit lap timing at approved venues. It is not a public-road speed competition.
 
-- Create or join a RACE session at an approved venue.
-- Reuse an eligible custom route and its track configuration.
-- Support a defined Start/Finish gate.
-- Use phone-only GPS/motion-based timing; mandatory external transponders are not required.
-- Record a rider's personal lap history.
-- Support shared GROUP session results.
+#### Approved Phase 8 scope
+
+- **Approved track configurations directly:** Uses existing approved `track_configurations` (`sessions.track_configuration_id`) and `venue_boundaries`. Custom-route reuse/import for competitive sessions is deferred to Phase 9.
+- **Closed-circuit continuous Start/Finish timing:** Initial Phase 8 scope covers closed-circuit layouts (`track_configurations.layout_kind = 'closed_circuit'`, eligible COMPETE categories `track_session` and `track_day`). Drag / `point_to_point` timing is deferred to a separately scoped milestone after M8-5.
+- **Authorized participants only:** Active, arrival-verified session participants may record runs and laps; organizer-as-racer / solo organizer timing is out of scope initially. Existing manual COMPETE check-in (ADR 0017) remains unchanged.
+- **Optional garage vehicle binding:** Riders may optionally bind an owned vehicle from `public.vehicles` when starting a run, validated server-side for ownership and `sessions.vehicle_kind` compatibility.
+- **Immutable track geometry snapshots & account-deletion safety:** Approved venue boundary and track configuration geometry are snapshotted into a standalone immutable `race_session_configs` record when a RACE session starts (`-> in_progress`) with `ON DELETE SET NULL` parent links so later track edits never alter historical results, organizer account deletion is never blocked, and participants' personal lap history survives organizer deletion.
+- **Phone-only foreground capture with zero raw-coordinate DB retention:** Explicitly started by the rider in the foreground during an active `in_progress` session; zero-touch operation while moving; no background tracking; no live position sharing. Completed lap packets may buffer temporarily in client-side IndexedDB during connectivity drops and are purged immediately on ack or sync-window expiry; the server validates submitted evidence and discards raw coordinates immediately after validation.
+- **Personal history vs. private anonymous GROUP results (ADR 0014 A7 preserved):** Personal lap history is private to the recording rider (including rejected attempts and reasons). Shared GROUP session results show ranked **anonymous competitors** with only `is_me` identifying the caller's own row (zero usernames, aliases, names, UUIDs, avatars, or verification levels), opt-in to riders who arm timing and record ≥ 1 valid lap, visible only to the organizer and `active` or voluntarily `left` participants (never `removed` participants), and readable after session end through a results-only endpoint while private session/location access still expires strictly at `ends_at`.
+- **Honest web verification boundary:** Browser-captured laps carry an explicit `web_unverified` / provisional label and **never** qualify for future Phase 11 official global or weekly leaderboards.
 
 #### Continuous Start/Finish behavior
 
-- First valid crossing starts the timer.
-- Subsequent valid crossings record laps.
-- The timer continues running between laps; crossing the line does not stop the session timer.
-- Store lap results for review and validation.
+- Pre-grid run arming (`start_race_run`) happens online while `in_progress` and before `ends_at`.
+- First valid forward crossing of `start_finish_line` starts the continuous timer and opens Lap 1.
+- Subsequent valid forward crossings record completed laps and immediately open the next lap; crossing the line never stops the session timer.
+- Missed crossings or GPS dropouts across the gate are never fabricated or split into qualifying laps.
+- No crossing after `closed_at` (`completed`/`cancelled`) or `ends_at` qualifies; completed lap packets captured before cutoff may upload for up to 30 minutes after cutoff without ever extending private session/location access (`get_joined_session` / `get_joined_session_route` stay strictly expired at `ends_at`).
 
 #### Timing and validation
 
-- Detect and record lap attempts.
-- Validate GPS/timing data before a lap can qualify for competitive rankings.
-- Reject invalid, incomplete or unreliable results from leaderboards.
-- Preserve personal timing history separately from public competitive records.
-- Define anti-cheat, GPS accuracy, device limitations and dispute handling before launch.
+- Client crossing detection drives live zero-touch HUD feedback only; PostgreSQL/PostGIS is the sole authority for persisted lap durations and qualification verdicts.
+- Validate boundary containment, gate intersection and direction, GPS accuracy, stale/non-monotonic fixes, dropout gaps, corridor adherence, track progression, physics ceilings, and payload/burst caps before marking a lap valid.
+- Reject invalid, incomplete, or unreliable attempts from shared group results while preserving them in personal history with machine-readable rejection reasons.
+- Keep personal history, private shared group results, and future official global leaderboards strictly separated.
 
 #### RACE safety boundary
 
-- Competitive timing is restricted to approved venues and eligible track configurations.
-- Public-road RIDE routes must not become speed contests.
-- RIDE route completion time may be private personal information; it must not produce public rankings, winners or rewards for faster public-road driving.
+- Competitive timing is restricted at the database layer to approved venues, eligible closed-circuit `track_configurations`, and active COMPETE sessions.
+- Public-road RIDE sessions (`meet_up`, `convoy`, `community_event`) are explicitly excluded from Phase 8: no public-road timing, rankings, winners, rewards, or competitive results.
+- Existing RaceMAKING safety, RLS, arrival, venue, and private-access-expiry systems remain intact.
+
+#### Milestone sequence
+
+- **M8-0 (IN REVIEW — Documentation only):** ADR 0019 (`docs/adr/0019-race-timing-architecture.md`), ROADMAP and README alignment, cross-references.
+- **M8-1 (PLANNED):** Standalone immutable `race_session_configs` snapshot on `-> in_progress` (`ON DELETE SET NULL` parent FKs + trigger allowance for account-deletion safety, `closed_at` on `completed`/`cancelled`/`expired`), participant access to snapshot geometry during `in_progress` (fixing `get_session_venue_geometry`), and explicit organizer `completeSession` (`in_progress -> completed`) control.
+- **M8-2 (PLANNED):** Timing schema (`race_runs`, `race_laps`, `race_lap_audit`), default-deny RLS, authoritative PostGIS crossing/validation RPCs, online-only `start_race_run`, immediate raw-coordinate discard, optional vehicle validation, 30-minute delayed lap upload window, anonymous post-end `get_session_race_results` (`is_me` only; organizer + `active`/`left` minus `removed`), idempotency, payload/burst caps, pgTAP (including account-deletion cascades) and concurrency tests.
+- **M8-3 (PLANNED):** Isolated `src/features/timing/` pure crossing engine, foreground `watchPosition` capture, optional `DeviceMotion` summary, Wake Lock wrapper, RTT server clock sync, IndexedDB offline lap retry queue with immediate post-ack purge, and unit tests.
+- **M8-4 (PLANNED):** Zero-touch dark OLED timing HUD, personal lap history screen (`no-store` headers extended as needed), dedicated post-end results-only anonymous GROUP session results UI with `web_unverified` badges, i18n copy, and component/a11y tests.
+- **M8-5 (PLANNED):** Playwright closed-circuit race E2E suite, Phase 1–7 regression, PostGIS load benchmark, security/RLS/diff review, and real-device mobile field validation checklist.
 
 ### Phase 9 — Route sharing and importing
 **Status: PLANNED**
@@ -448,7 +461,7 @@ The web application remains the primary development target.
 Deployment does not mean public-launch readiness.
 
 ### Security and abuse prevention
-- Replace the current no-op rate limiter with a real implementation (Q7, ADR 0009 D8), including edge/gateway or database-level protection for direct PostgREST RPC calls such as `sessions_nearby` (a Next.js-only limiter can be bypassed).
+- Replace the current no-op rate limiter with a real implementation (Q7, ADR 0009 D8), including edge/gateway or database-level protection for direct PostgREST RPC calls such as `sessions_nearby` and planned Phase 8 timing RPCs like `submit_lap_attempt` (a Next.js-only limiter can be bypassed; see ADR 0018, ADR 0019).
 - Enforce rate-limit policies.
 - Review authentication and signup protections.
 - Verify RLS policies and RPC permissions.
@@ -456,16 +469,16 @@ Deployment does not mean public-launch readiness.
 
 ### Location privacy
 - Resolve sparse-area location privacy decision Q3 in ADR 0009 (D7).
-- Audit production infrastructure (Supabase API gateway/Kong, PostgREST, PostgreSQL statement logging, reverse proxies, CDN/WAF, and APM) to confirm request bodies and SQL parameters carrying exact user GPS coordinates to `sessions_nearby` are never logged or retained (ADR 0018).
+- Audit production infrastructure (Supabase API gateway/Kong, PostgREST, PostgreSQL statement logging, reverse proxies, CDN/WAF, and APM) to confirm request bodies and SQL parameters carrying exact user GPS coordinates to `sessions_nearby` (ADR 0018) and planned Phase 8 timing RPCs such as `submit_lap_attempt` (ADR 0019) are never logged or retained.
 - Revalidate public and private location projections.
 - Ensure the 100 km discovery radius does not weaken precise-location protections.
 
 ### RACE integrity and safety
-Before competitive release:
-- Define GPS accuracy and validation thresholds.
-- Define anti-cheat and result-dispute procedures.
-- Restrict competitive timing to approved venues/configurations.
-- Ensure public-road RIDE activities cannot generate competitive speed rankings.
+Before competitive release (see [ADR 0019](adr/0019-race-timing-architecture.md)):
+- Validate proposed GPS accuracy, dropout, and physics thresholds via real-device mobile field tests (M8-5) before public launch.
+- Enforce `web_unverified` exclusion from official global/weekly leaderboards (Phase 11) until native Capacitor attestation and Phase 12 moderation/dispute procedures exist.
+- Restrict competitive timing to approved venues and immutable closed-circuit `track_configurations` snapshots (M8-1–M8-2).
+- Ensure public-road RIDE activities remain excluded from competitive timing and speed rankings.
 
 ### Communication and moderation
 - Implement reporting and moderation.

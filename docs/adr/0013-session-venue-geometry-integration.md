@@ -19,3 +19,5 @@ No RLS, grant, RPC authorization, trigger or validation of M6-A to M6-C is alter
 - There is no public session detail page yet, so public viewers see the geometry in the discovery sheet and map, and organizers on their detail page.
 - RIDE venue options list every verified `approved_venues` row; a dedicated RIDE venue flag does not exist.
 - The new SQL test has not been executed against a database in the authoring environment; run `npm run db:test`.
+
+Cross-reference: [ADR 0019](0019-race-timing-architecture.md) (planned Phase 8 M8-1) specifies snapshotting approved venue/track geometry on session start (`in_progress`) and extending `get_session_venue_geometry` so active participants retain read access to the immutable snapshot while `in_progress` and before `ends_at`.
