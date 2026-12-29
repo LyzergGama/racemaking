@@ -1,8 +1,8 @@
 # ADR 0019: RACE session and closed-circuit lap timing architecture (Phase 8)
 
-Status: **specification (M8-0 — documentation only; pending human review before M8-1)**.  
-Verified repository baseline: `main` at `957e0d767ee4d398cfde4eb8c18fa1653ce8757b` (PRs #1–#13 merged, including Phase 7 M7-0–M7-5).  
-No application code, SQL migrations, RPCs, or tests are implemented by M8-0.
+Status: **accepted (M8-0 merged in PR #14 at `9e1e62f`; M8-1–M8-5 implemented & locally verified on `feat/phase8-race-timing`; physical mobile device field validation & hosted deployment remain open)**.  
+Original specification baseline: `main` at `957e0d767ee4d398cfde4eb8c18fa1653ce8757b` (PRs #1–#13 merged, including Phase 7 M7-0–M7-5).  
+Implemented migrations: `20261230000001_race_session_configs_and_geometry.sql` (M8-1) and `20261230000002_race_timing_schema_and_validation.sql` (M8-2). Note on timestamp anchoring: `submit_lap_attempt` anchors `lap_started_at`/`lap_ended_at` directly to server `race_runs.armed_at + t_mono_ms` (relative monotonic ms elapsed since online `start_race_run`) while still using `get_timing_clock()` on the client for RTT-calibrated cutoff display, avoiding reliance on untrusted device wall clocks.
 
 Labels used in this document:
 - **Locked:** Approved product, safety, privacy, and scope decisions ratified for Phase 8.

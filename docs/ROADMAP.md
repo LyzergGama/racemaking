@@ -273,7 +273,7 @@ Record: [ADR 0018](adr/0018-nearby-discovery.md).
 The 100 km radius is a discovery boundary, not permission to expose exact meeting points or full routes. Private location details remain protected by the existing authorization rules.
 
 ### Phase 8 — RACE session and lap timing
-**Status: PLANNED — M8-0 specification in review (M8-1–M8-5 not yet implemented)**
+**Status: IMPLEMENTED LOCALLY (M8-0 merged in PR #14; M8-1–M8-5 implemented & verified on `feat/phase8-race-timing`; physical mobile device field validation & hosted deployment remain open)**
 
 Record: [ADR 0019](adr/0019-race-timing-architecture.md).
 
@@ -313,12 +313,12 @@ RACE provides structured, server-validated closed-circuit lap timing at approved
 
 #### Milestone sequence
 
-- **M8-0 (IN REVIEW — Documentation only):** ADR 0019 (`docs/adr/0019-race-timing-architecture.md`), ROADMAP and README alignment, cross-references.
-- **M8-1 (PLANNED):** Standalone immutable `race_session_configs` snapshot on `-> in_progress` (`ON DELETE SET NULL` parent FKs + trigger allowance for account-deletion safety, `closed_at` on `completed`/`cancelled`/`expired`), participant access to snapshot geometry during `in_progress` (fixing `get_session_venue_geometry`), and explicit organizer `completeSession` (`in_progress -> completed`) control.
-- **M8-2 (PLANNED):** Timing schema (`race_runs`, `race_laps`, `race_lap_audit`), default-deny RLS, authoritative PostGIS crossing/validation RPCs, online-only `start_race_run`, immediate raw-coordinate discard, optional vehicle validation, 30-minute delayed lap upload window, anonymous post-end `get_session_race_results` (`is_me` only; organizer + `active`/`left` minus `removed`), idempotency, payload/burst caps, pgTAP (including account-deletion cascades) and concurrency tests.
-- **M8-3 (PLANNED):** Isolated `src/features/timing/` pure crossing engine, foreground `watchPosition` capture, optional `DeviceMotion` summary, Wake Lock wrapper, RTT server clock sync, IndexedDB offline lap retry queue with immediate post-ack purge, and unit tests.
-- **M8-4 (PLANNED):** Zero-touch dark OLED timing HUD, personal lap history screen (`no-store` headers extended as needed), dedicated post-end results-only anonymous GROUP session results UI with `web_unverified` badges, i18n copy, and component/a11y tests.
-- **M8-5 (PLANNED):** Playwright closed-circuit race E2E suite, Phase 1–7 regression, PostGIS load benchmark, security/RLS/diff review, and real-device mobile field validation checklist.
+- **M8-0 (DONE — merged in PR #14, `9e1e62f`):** ADR 0019 (`docs/adr/0019-race-timing-architecture.md`), ROADMAP and README alignment, cross-references.
+- **M8-1 (DONE — local branch `feat/phase8-race-timing`):** Standalone immutable `race_session_configs` snapshot on `-> in_progress` (`20261230000001_race_session_configs_and_geometry.sql`, `ON DELETE SET NULL` parent FKs + trigger allowance for account-deletion safety, `closed_at` on `completed`/`cancelled`/`expired`), participant access to snapshot geometry during `in_progress` (updating `get_session_venue_geometry` + adding `get_race_session_config`), and explicit organizer `completeSession` (`in_progress -> completed`) control.
+- **M8-2 (DONE — local branch `feat/phase8-race-timing`):** Timing schema (`20261230000002_race_timing_schema_and_validation.sql`: `race_runs`, `race_laps`, `race_lap_audit`), default-deny RLS, authoritative PostGIS crossing/validation RPCs, online-only `start_race_run`, immediate raw-coordinate discard, optional vehicle validation, 30-minute delayed lap upload window, anonymous post-end `get_session_race_results` (`is_me` only; organizer + `active`/`left` minus `removed`), idempotency, payload/burst caps, pgTAP (110 new assertions) and multi-connection concurrency race tests (`race_timing_race.sh`).
+- **M8-3 (DONE — local branch `feat/phase8-race-timing`):** Isolated `src/features/timing/` pure crossing engine, foreground `watchPosition` capture, optional `DeviceMotion` summary, Wake Lock wrapper, RTT server clock sync, temporary IndexedDB offline lap retry queue with immediate post-ack/expiry purge, and unit tests.
+- **M8-4 (DONE — local branch `feat/phase8-race-timing`):** Zero-touch dark OLED timing HUD (`RaceTimingHud`), post-end delayed sync banner (`OfflineLapSyncBanner`), personal lap history screen (`/sessions/laps`), dedicated post-end results-only anonymous GROUP session results screen (`/sessions/results/[id]`, `web_unverified` badges, `Cache-Control: private, no-store`), organizer board integration, i18n copy, and component tests.
+- **M8-5 (DONE — automated verification complete on `feat/phase8-race-timing`; physical device field testing remains an open hardware gate):** Playwright closed-circuit race E2E & WCAG 2A/2AA a11y suite (`npm run e2e:timing`), Phase 1–7 regression, 30-concurrent 200-pt PostGIS benchmark, GPS logging audit, and security/RLS review. Physical Android Chrome & iOS Safari real-device field testing has NOT been performed in this sandbox and remains required before production rollout.
 
 ### Phase 9 — Route sharing and importing
 **Status: PLANNED**
