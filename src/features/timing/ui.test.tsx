@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,14 +44,16 @@ const CONFIG: RaceSessionConfig = {
   session_ends_at: "2099-12-29T12:00:00.000Z",
   closed_at: null,
   boundary: {
-    type: "Polygon",
+    type: "MultiPolygon",
     coordinates: [
       [
-        [106.84, -6.54],
-        [106.86, -6.54],
-        [106.86, -6.52],
-        [106.84, -6.52],
-        [106.84, -6.54],
+        [
+          [106.84, -6.54],
+          [106.86, -6.54],
+          [106.86, -6.52],
+          [106.84, -6.52],
+          [106.84, -6.54],
+        ],
       ],
     ],
   },
@@ -105,7 +107,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("RaceTimingHud", () => {
-  it("requires explicit opt-in, arms online with selected vehicle, runs continuous loop, locks stop while moving, and finishes stationary", async () => {
+  it("requires explicit opt-in, arms online with selected vehicle, runs continuous loop, locks stop while moving, and requires stationary hold-to-stop", async () => {
     const user = userEvent.setup();
     let gpsCallbacks: ForegroundGpsCallbacks | null = null;
     const stopGps = vi.fn();
@@ -198,7 +200,7 @@ describe("RaceTimingHud", () => {
     // Queue was immediately purged upon server ack (zero lingering raw GPS)
     expect(await queue.listPending()).toHaveLength(0);
 
-    // Rider comes to a stop (< 10 km/h) -> Stop unlocks and finishes run cleanly
+    // Rider comes to a stop (< 10 km/h) -> Stop unlocks
     await act(async () => {
       const last = fixes[fixes.length - 1];
       gpsCallbacks!.onFix({
@@ -210,10 +212,20 @@ describe("RaceTimingHud", () => {
       });
     });
 
-    expect((screen.getByTestId("stop-timing-btn") as HTMLButtonElement).disabled).toBe(false);
-    await user.click(screen.getByTestId("stop-timing-btn"));
+    const stopBtn = screen.getByTestId("stop-timing-btn") as HTMLButtonElement;
+    expect(stopBtn.disabled).toBe(false);
 
-    await waitFor(() => expect(rpc.finishRaceRun).toHaveBeenCalledWith("44444444-4444-4444-8444-444444444444"));
+    // MEDIUM-1: brief single tap MUST NOT accidentally stop the run
+    await user.click(stopBtn);
+    expect(rpc.finishRaceRun).not.toHaveBeenCalled();
+    expect(screen.getByTestId("timing-phase-badge").textContent).toBe("BERJALAN");
+
+    // MEDIUM-1: stationary 1.5 s hold-to-stop ends the run cleanly
+    fireEvent.pointerDown(stopBtn, { pointerType: "touch", button: 0 });
+    await waitFor(() => expect(rpc.finishRaceRun).toHaveBeenCalledWith("44444444-4444-4444-8444-444444444444"), {
+      timeout: 3000,
+    });
+    fireEvent.pointerUp(stopBtn);
     expect(stopGps).toHaveBeenCalled();
     expect(screen.getByTestId("timing-phase-badge").textContent).toBe("SELESAI");
   });
@@ -293,6 +305,119 @@ describe("RaceTimingHud", () => {
     await waitFor(() => expect(screen.queryByTestId("offline-queue-banner")).toBeNull());
     expect(screen.getByText(/melebihi 15 m/i)).toBeTruthy();
     expect(await queue.listPending()).toHaveLength(0);
+  });
+
+  it("auto-stops foreground GPS and finishes run after >= 15 s sustained outside-venue exit (HIGH-3)", async () => {
+    const user = userEvent.setup();
+    let gpsCallbacks: ForegroundGpsCallbacks | null = null;
+    const stopGps = vi.fn();
+
+    const rpc: TimingRpcClient = {
+      getTimingClock: vi.fn(async () => "2026-12-29T10:00:00.000Z"),
+      startRaceRun: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          run_id: "44444444-4444-4444-8444-444444444444",
+          config_id: CONFIG.config_id,
+          session_id: CONFIG.session_id!,
+          armed_at: "2026-12-29T10:00:00.000Z",
+          vehicle_kind: null,
+          vehicle_label: null,
+          verification_tier: "web_unverified" as const,
+        },
+      })),
+      submitLapAttempt: vi.fn(),
+      finishRaceRun: vi.fn(async () => ({
+        ok: true as const,
+        data: { run_id: "44444444-4444-4444-8444-444444444444", status: "aborted" as const, ended_at: "2026-12-29T10:01:00.000Z" },
+      })),
+    };
+
+    wrap(
+      <RaceTimingHud
+        config={CONFIG}
+        vehicles={[]}
+        rpcClient={rpc}
+        uploadQueue={new LapUploadQueue(new MemoryLapQueueStorage())}
+        gpsStarter={(cbs) => {
+          gpsCallbacks = cbs;
+          return { stop: stopGps };
+        }}
+        wakeLockRequester={async () => ({ supported: true, active: true, release: async () => undefined })}
+        motionStarter={() => ({ drainSummary: () => null, stop: () => undefined })}
+      />,
+    );
+
+    await user.click(screen.getByTestId("arm-timing-btn"));
+    await waitFor(() => expect(gpsCallbacks).not.toBeNull());
+
+    // Exit venue boundary and stay outside >= 15 seconds
+    await act(async () => {
+      gpsCallbacks!.onFix({ t_mono_ms: 1000, t_gps_ms: 1735000001000, lat: -6.5, lng: 106.85, acc_m: 5 });
+      gpsCallbacks!.onFix({ t_mono_ms: 17000, t_gps_ms: 1735000017000, lat: -6.5, lng: 106.85, acc_m: 5 });
+    });
+
+    await waitFor(() => expect(stopGps).toHaveBeenCalled());
+    await waitFor(() => expect(rpc.finishRaceRun).toHaveBeenCalledWith("44444444-4444-4444-8444-444444444444"));
+    expect(screen.getByTestId("timing-phase-badge").textContent).toBe("SELESAI");
+    expect(screen.getByTestId("outside-venue-stopped")).toBeTruthy();
+  });
+
+  it("unlocks motion-locked stop button when GPS signal is lost (HIGH-5)", async () => {
+    const user = userEvent.setup();
+    let gpsCallbacks: ForegroundGpsCallbacks | null = null;
+
+    const rpc: TimingRpcClient = {
+      getTimingClock: vi.fn(async () => "2026-12-29T10:00:00.000Z"),
+      startRaceRun: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          run_id: "44444444-4444-4444-8444-444444444444",
+          config_id: CONFIG.config_id,
+          session_id: CONFIG.session_id!,
+          armed_at: "2026-12-29T10:00:00.000Z",
+          vehicle_kind: null,
+          vehicle_label: null,
+          verification_tier: "web_unverified" as const,
+        },
+      })),
+      submitLapAttempt: vi.fn(),
+      finishRaceRun: vi.fn(async () => ({
+        ok: true as const,
+        data: { run_id: "44444444-4444-4444-8444-444444444444", status: "aborted" as const, ended_at: "2026-12-29T10:01:00.000Z" },
+      })),
+    };
+
+    wrap(
+      <RaceTimingHud
+        config={CONFIG}
+        vehicles={[]}
+        rpcClient={rpc}
+        uploadQueue={new LapUploadQueue(new MemoryLapQueueStorage())}
+        gpsStarter={(cbs) => {
+          gpsCallbacks = cbs;
+          return { stop: vi.fn() };
+        }}
+        wakeLockRequester={async () => ({ supported: true, active: true, release: async () => undefined })}
+        motionStarter={() => ({ drainSummary: () => null, stop: () => undefined })}
+      />,
+    );
+
+    await user.click(screen.getByTestId("arm-timing-btn"));
+    await waitFor(() => expect(gpsCallbacks).not.toBeNull());
+
+    // Simulate moving > 10 km/h -> stop button disabled
+    await act(async () => {
+      gpsCallbacks!.onFix({ t_mono_ms: 1000, t_gps_ms: 1735000001000, lat: -6.535, lng: 106.849, acc_m: 5 });
+      gpsCallbacks!.onFix({ t_mono_ms: 2000, t_gps_ms: 1735000002000, lat: -6.535, lng: 106.8495, acc_m: 5 });
+    });
+    expect((screen.getByTestId("stop-timing-btn") as HTMLButtonElement).disabled).toBe(true);
+
+    // GPS signal drops (e.g. pit garage) -> stop button MUST unlock so rider is never trapped
+    await act(async () => {
+      gpsCallbacks!.onQualityError("lost");
+    });
+    expect((screen.getByTestId("stop-timing-btn") as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
@@ -449,6 +574,67 @@ describe("PersonalLapHistory & OfflineLapSyncBanner", () => {
 
     await waitFor(() => expect(rpc.submitLapAttempt).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    expect(await queue.listPending()).toHaveLength(0);
+  });
+
+  it("never purges valid queued laps on skewed device wall clock when offline, then syncs via server clock (HIGH-5)", async () => {
+    const user = userEvent.setup();
+    const queue = new LapUploadQueue(new MemoryLapQueueStorage());
+    // Packet cutoff was 2 hours ago relative to skewed device Date.now(), but true server clock is only 10 min past cutoff!
+    const packetCutoffMs = Date.now() - 2 * 60 * 60 * 1000;
+    const trueServerIso = new Date(packetCutoffMs + 10 * 60 * 1000).toISOString();
+
+    await queue.enqueue({
+      runId: "44444444-4444-4444-8444-444444444444",
+      configId: CONFIG.config_id,
+      sessionId: CONFIG.session_id!,
+      idempotencyKey: "99999999-9999-4999-8999-999999999998",
+      lapIndex: 1,
+      provisionalLapMs: 119048,
+      fixes: [
+        { t_mono_ms: 1000, t_gps_ms: 1735000001000, lat: -6.535, lng: 106.849, acc_m: 5 },
+        { t_mono_ms: 2000, t_gps_ms: 1735000002000, lat: -6.535, lng: 106.851, acc_m: 5 },
+      ],
+      motionSummary: null,
+      capturedAtMs: packetCutoffMs - 60_000,
+      cutoffAtMs: packetCutoffMs,
+    });
+
+    const getTimingClock = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(trueServerIso);
+
+    const rpc: TimingRpcClient = {
+      getTimingClock,
+      startRaceRun: vi.fn(),
+      finishRaceRun: vi.fn(),
+      submitLapAttempt: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          lap_id: "55555555-5555-4555-8555-555555555556",
+          lap_number: 1,
+          server_lap_ms: 119048,
+          lap_started_at: "2026-12-29T10:00:10.000Z",
+          lap_ended_at: "2026-12-29T10:02:09.048Z",
+          validation_status: "valid" as const,
+          verification_tier: "web_unverified" as const,
+          rejection_reasons: [],
+          idempotent_replay: false,
+        },
+      })),
+    };
+
+    wrap(<OfflineLapSyncBanner sessionId={CONFIG.session_id!} rpcClient={rpc} uploadQueue={queue} />);
+
+    // Mount failed clock calibration (offline) -> packet MUST NOT be purged even though Date.now() > cutoff + 30m!
+    await waitFor(() => expect(screen.getByTestId("offline-lap-sync-banner")).toBeTruthy());
+    expect(await queue.listPending()).toHaveLength(1);
+    expect(rpc.submitLapAttempt).not.toHaveBeenCalled();
+
+    // User reconnects and clicks Sync Now -> calibrates true server clock (10m past cutoff) -> uploads and acknowledges!
+    await user.click(screen.getByRole("button", { name: /Sinkronkan sekarang/i }));
+    await waitFor(() => expect(rpc.submitLapAttempt).toHaveBeenCalledTimes(1));
     expect(await queue.listPending()).toHaveLength(0);
   });
 });

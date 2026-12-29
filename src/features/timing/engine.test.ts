@@ -3,13 +3,20 @@ import {
   buildGateFrame,
   capLapFixes,
   LapTimingEngine,
+  pointInBoundary,
   pointInPolygon,
   segmentIntersect2D,
 } from "./engine";
-import type { GeoJsonLineString, GeoJsonPolygon, TimingFix } from "./types";
+import {
+  parseRaceSessionConfig,
+  type GeoJsonLineString,
+  type GeoJsonMultiPolygon,
+  type GeoJsonPolygon,
+  type TimingFix,
+} from "./types";
 
-// Exact M82V square closed circuit fixture matching supabase/tests/race_timing_validation.test.sql
-const BOUNDARY: GeoJsonPolygon = {
+// Exact M82V square closed circuit fixture matching real PostGIS get_race_session_config (MultiPolygon)
+const BOUNDARY_POLYGON: GeoJsonPolygon = {
   type: "Polygon",
   coordinates: [
     [
@@ -20,6 +27,11 @@ const BOUNDARY: GeoJsonPolygon = {
       [106.84, -6.54],
     ],
   ],
+};
+
+const BOUNDARY: GeoJsonMultiPolygon = {
+  type: "MultiPolygon",
+  coordinates: [BOUNDARY_POLYGON.coordinates],
 };
 
 const LAYOUT: GeoJsonLineString = {
@@ -99,11 +111,11 @@ describe("timing engine pure geometry", () => {
     expect(() => buildGateFrame(LAYOUT, badGate)).toThrow(/intersect/i);
   });
 
-  it("checks pointInPolygon including holes", () => {
+  it("checks pointInPolygon and pointInBoundary across Polygon and MultiPolygon including holes (CRITICAL-1)", () => {
     const polyWithHole: GeoJsonPolygon = {
       type: "Polygon",
       coordinates: [
-        BOUNDARY.coordinates[0],
+        BOUNDARY_POLYGON.coordinates[0],
         [
           [106.848, -6.532],
           [106.852, -6.532],
@@ -116,22 +128,78 @@ describe("timing engine pure geometry", () => {
     expect(pointInPolygon(106.845, -6.535, polyWithHole)).toBe(true);
     expect(pointInPolygon(106.85, -6.53, polyWithHole)).toBe(false); // inside hole
     expect(pointInPolygon(106.9, -6.53, polyWithHole)).toBe(false); // outside
+
+    const multiPoly: GeoJsonMultiPolygon = {
+      type: "MultiPolygon",
+      coordinates: [
+        polyWithHole.coordinates,
+        [
+          [
+            [106.91, -6.54],
+            [106.92, -6.54],
+            [106.92, -6.53],
+            [106.91, -6.53],
+            [106.91, -6.54],
+          ],
+        ],
+      ],
+    };
+    expect(pointInBoundary(106.845, -6.535, multiPoly)).toBe(true); // polygon 1
+    expect(pointInBoundary(106.85, -6.53, multiPoly)).toBe(false); // hole in polygon 1
+    expect(pointInBoundary(106.915, -6.535, multiPoly)).toBe(true); // polygon 2
+    expect(pointInBoundary(106.95, -6.535, multiPoly)).toBe(false); // outside both
   });
 
-  it("caps lap fixes to 600 points while always preserving start and finish crossing pairs", () => {
-    const raw: TimingFix[] = Array.from({ length: 750 }, (_, i) => ({
-      t_mono_ms: i * 1000,
-      t_gps_ms: 1735000000000 + i * 1000,
-      lat: -6.535,
-      lng: 106.85,
-      acc_m: 5,
-    }));
+  it("parses real PostGIS MultiPolygon raceSessionConfig payloads (CRITICAL-1)", () => {
+    const parsed = parseRaceSessionConfig({
+      config_id: "11111111-1111-4111-8111-111111111111",
+      session_id: "22222222-2222-4222-8222-222222222222",
+      venue_name: "Sentul",
+      track_name: "Full",
+      layout_kind: "closed_circuit",
+      direction: "counterclockwise",
+      layout_length_m: 4425,
+      geometry_sha256: "abc123",
+      started_at: "2026-12-29T09:00:00.000Z",
+      session_starts_at: "2026-12-29T09:00:00.000Z",
+      session_ends_at: "2099-12-29T12:00:00.000Z",
+      closed_at: null,
+      boundary: BOUNDARY,
+      layout: LAYOUT,
+      start_finish_line: GATE,
+      finish_line: null,
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.boundary.type).toBe("MultiPolygon");
+  });
+
+  it("caps lap fixes to 600 points while preserving start/finish pairs and gap-bordering anchors (LOW-4)", () => {
+    // 750-point lap with a 3500 ms interior pause at index 200->201
+    const raw: TimingFix[] = [];
+    let t = 0;
+    for (let i = 0; i < 750; i += 1) {
+      if (i === 201) t += 3500;
+      else if (i > 0) t += 1000;
+      raw.push({
+        t_mono_ms: t,
+        t_gps_ms: 1735000000000 + t,
+        lat: -6.535,
+        lng: 106.85,
+        acc_m: 5,
+      });
+    }
     const capped = capLapFixes(raw, 600);
     expect(capped).toHaveLength(600);
     expect(capped[0].t_mono_ms).toBe(0);
     expect(capped[1].t_mono_ms).toBe(1000);
-    expect(capped[598].t_mono_ms).toBe(748000);
-    expect(capped[599].t_mono_ms).toBe(749000);
+    expect(capped[598].t_mono_ms).toBe(raw[748].t_mono_ms);
+    expect(capped[599].t_mono_ms).toBe(raw[749].t_mono_ms);
+    // Max gap across the entire capped trace must stay <= 3500 ms (never amplified past 5000 ms gps_dropout!)
+    let maxGap = 0;
+    for (let i = 1; i < capped.length; i += 1) {
+      maxGap = Math.max(maxGap, capped[i].t_mono_ms - capped[i - 1].t_mono_ms);
+    }
+    expect(maxGap).toBe(3500);
   });
 });
 
@@ -211,7 +279,7 @@ describe("LapTimingEngine continuous Start/Finish state machine", () => {
     expect(after.completedLap).toBeNull();
   });
 
-  it("ignores stale/non-monotonic fixes, tracks motion lock, dropouts, background pause, and sustained outside-venue exit", () => {
+  it("ignores stale/clock-divergent fixes, clears isMoving on markGpsLost, and flags sustained outside-venue exit", () => {
     const engine = new LapTimingEngine({ layout: LAYOUT, start_finish_line: GATE, boundary: BOUNDARY });
 
     // Stationary low-speed movement (< 10 km/h)
@@ -227,10 +295,20 @@ describe("LapTimingEngine continuous Start/Finish state machine", () => {
     const back = engine.processFix({ t_mono_ms: 1500, t_gps_ms: 3000, lat: -6.535, lng: 106.8485, acc_m: 6 });
     expect(back.snapshot.warning).toBe("stale_fix");
 
+    // Clock-divergent t_gps_ms (> 2000 ms divergence from dt_mono_ms) ignored (MEDIUM-2 parity with SQL)
+    const divergent = engine.processFix({ t_mono_ms: 3000, t_gps_ms: 6500, lat: -6.535, lng: 106.8485, acc_m: 6 });
+    expect(divergent.snapshot.warning).toBe("stale_fix");
+    expect(divergent.snapshot.lastFixMonoMs).toBe(2000);
+
     // Fast move > 10 km/h + GPS dropout > 5s
     const dropout = engine.processFix({ t_mono_ms: 9000, t_gps_ms: 9000, lat: -6.535, lng: 106.8495, acc_m: 6 });
     expect(dropout.snapshot.isMoving).toBe(true);
     expect(dropout.snapshot.warning).toBe("gps_dropout");
+
+    // GPS loss clears isMoving so rider is never trapped (HIGH-5)
+    const lostSnap = engine.markGpsLost();
+    expect(lostSnap.isMoving).toBe(false);
+    expect(lostSnap.gpsQuality).toBe("lost");
 
     // Background pause & resume
     expect(engine.markPausedForBackground().state).toBe("paused");

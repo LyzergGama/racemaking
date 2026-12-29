@@ -1,4 +1,11 @@
-import type { GeoJsonLineString, GeoJsonPolygon, GpsQuality, RaceSessionConfig, TimingFix } from "./types";
+import type {
+  GeoJsonBoundary,
+  GeoJsonLineString,
+  GeoJsonPolygon,
+  GpsQuality,
+  RaceSessionConfig,
+  TimingFix,
+} from "./types";
 
 /**
  * Pure deterministic closed-circuit crossing & lap state machine (ADR 0019 §3, §4).
@@ -16,6 +23,8 @@ export const MOVING_LOCK_THRESHOLD_MPS = 10 / 3.6; // 10 km/h safety lock thresh
 export const GATE_ACCURACY_MAX_M = 15;
 export const LAP_ACCURACY_MAX_M = 25;
 export const GPS_DROPOUT_MS = 5000;
+export const GPS_CLOCK_DIVERGENCE_MS = 2000;
+export const GAP_ANCHOR_THRESHOLD_MS = 2500;
 export const OUTSIDE_VENUE_ABORT_MS = 15000;
 
 export type SegmentIntersection =
@@ -138,8 +147,8 @@ function pointInRing(lng: number, lat: number, ring: [number, number][]): boolea
   return inside;
 }
 
-export function pointInPolygon(lng: number, lat: number, polygon: GeoJsonPolygon): boolean {
-  const [outer, ...holes] = polygon.coordinates;
+function pointInRings(lng: number, lat: number, rings: [number, number][][]): boolean {
+  const [outer, ...holes] = rings;
   if (!outer || !pointInRing(lng, lat, outer)) return false;
   for (const hole of holes) {
     if (pointInRing(lng, lat, hole)) return false;
@@ -147,24 +156,95 @@ export function pointInPolygon(lng: number, lat: number, polygon: GeoJsonPolygon
   return true;
 }
 
+export function pointInPolygon(lng: number, lat: number, polygon: GeoJsonPolygon): boolean {
+  return pointInRings(lng, lat, polygon.coordinates);
+}
+
+export function pointInBoundary(lng: number, lat: number, boundary: GeoJsonBoundary): boolean {
+  if (boundary.type === "Polygon") {
+    return pointInRings(lng, lat, boundary.coordinates);
+  }
+  for (const polyRings of boundary.coordinates) {
+    if (pointInRings(lng, lat, polyRings)) return true;
+  }
+  return false;
+}
+
 /**
  * Caps a lap fix list to <= 600 points (matching server DB cap) while always preserving
- * the first 2 fixes (start crossing pair) and last 2 fixes (finish crossing pair).
+ * the first 2 fixes (start crossing pair), last 2 fixes (finish crossing pair), and
+ * endpoints bordering any interior gap > 2500 ms so uniform decimation never widens a
+ * 3-4 s pause into a false > 5 s gps_dropout rejection.
  */
 export function capLapFixes(fixes: readonly TimingFix[], maxCount = MAX_LAP_FIXES): TimingFix[] {
-  if (fixes.length <= maxCount) return [...fixes];
+  const n = fixes.length;
+  if (n <= maxCount) return [...fixes];
   if (maxCount < 4) return fixes.slice(0, maxCount);
 
-  const head = fixes.slice(0, 2);
-  const tail = fixes.slice(-2);
-  const middle = fixes.slice(2, -2);
-  const keepMiddle = maxCount - 4;
-  const sampled: TimingFix[] = [];
-  for (let i = 0; i < keepMiddle; i += 1) {
-    const idx = Math.floor((i * (middle.length - 1)) / Math.max(1, keepMiddle - 1));
-    sampled.push(middle[idx]);
+  const anchors = new Set<number>([0, 1, n - 2, n - 1]);
+  const gapPairs: Array<{ dt: number; left: number; right: number }> = [];
+  for (let i = 2; i < n - 1; i += 1) {
+    const dt = fixes[i].t_mono_ms - fixes[i - 1].t_mono_ms;
+    if (dt > GAP_ANCHOR_THRESHOLD_MS) {
+      gapPairs.push({ dt, left: i - 1, right: i });
+    }
   }
-  return [...head, ...sampled, ...tail];
+  // Prioritize largest gaps if an extreme trace had dozens of gaps
+  gapPairs.sort((a, b) => b.dt - a.dt);
+  for (const g of gapPairs) {
+    const needed = (anchors.has(g.left) ? 0 : 1) + (anchors.has(g.right) ? 0 : 1);
+    if (anchors.size + needed <= maxCount) {
+      anchors.add(g.left);
+      anchors.add(g.right);
+    }
+  }
+
+  const sortedAnchors = [...anchors].sort((a, b) => a - b);
+  let remainingBudget = maxCount - sortedAnchors.length;
+  if (remainingBudget <= 0) {
+    return sortedAnchors.map((idx) => fixes[idx]);
+  }
+
+  // Distribute remaining budget across spans between consecutive anchors proportional to span length
+  const spans: Array<{ start: number; end: number; avail: number; alloc: number; frac: number }> = [];
+  let totalAvail = 0;
+  for (let s = 0; s < sortedAnchors.length - 1; s += 1) {
+    const start = sortedAnchors[s];
+    const end = sortedAnchors[s + 1];
+    const avail = Math.max(0, end - start - 1);
+    if (avail > 0) {
+      spans.push({ start, end, avail, alloc: 0, frac: 0 });
+      totalAvail += avail;
+    }
+  }
+
+  if (totalAvail > 0) {
+    let assigned = 0;
+    for (const sp of spans) {
+      const exact = (sp.avail / totalAvail) * remainingBudget;
+      sp.alloc = Math.min(sp.avail, Math.floor(exact));
+      sp.frac = exact - sp.alloc;
+      assigned += sp.alloc;
+    }
+    remainingBudget -= assigned;
+    const byFrac = [...spans].sort((a, b) => b.frac - a.frac);
+    for (const sp of byFrac) {
+      if (remainingBudget <= 0) break;
+      if (sp.alloc < sp.avail) {
+        sp.alloc += 1;
+        remainingBudget -= 1;
+      }
+    }
+    for (const sp of spans) {
+      for (let k = 1; k <= sp.alloc; k += 1) {
+        const offset = Math.round((k * (sp.avail + 1)) / (sp.alloc + 1));
+        const idx = Math.min(sp.end - 1, Math.max(sp.start + 1, sp.start + offset));
+        anchors.add(idx);
+      }
+    }
+  }
+
+  return [...anchors].sort((a, b) => a - b).map((idx) => fixes[idx]);
 }
 
 export type TimingWarning = "poor_accuracy" | "gps_dropout" | "reverse_crossing" | "outside_venue" | "stale_fix" | "tab_backgrounded";
@@ -182,6 +262,7 @@ export type EngineSnapshot = {
   state: "armed" | "running" | "paused" | "completed";
   firstCrossingMonoMs: number | null;
   currentLapStartMonoMs: number | null;
+  lastFixMonoMs: number | null;
   currentLapNumber: number;
   completedLapCount: number;
   lastLapMs: number | null;
@@ -221,7 +302,7 @@ function defaultUuid(): string {
 
 export class LapTimingEngine {
   private readonly frame: GateFrame;
-  private readonly boundary: GeoJsonPolygon;
+  private readonly boundary: GeoJsonBoundary;
   private readonly minCooldownMs: number;
   private readonly makeUuid: () => string;
 
@@ -267,6 +348,7 @@ export class LapTimingEngine {
       state: this.state,
       firstCrossingMonoMs: this.firstCrossingMonoMs,
       currentLapStartMonoMs: this.currentLapStartMonoMs,
+      lastFixMonoMs: this.prevFix?.t_mono_ms ?? null,
       currentLapNumber: this.firstCrossingMonoMs === null ? 0 : this.completedLapCount + 1,
       completedLapCount: this.completedLapCount,
       lastLapMs: this.lastLapMs,
@@ -296,6 +378,13 @@ export class LapTimingEngine {
     return this.getSnapshot();
   }
 
+  markGpsLost(): EngineSnapshot {
+    this.currentSpeedMps = 0;
+    this.gpsQuality = "lost";
+    this.warning = "gps_dropout";
+    return this.getSnapshot();
+  }
+
   complete(): EngineSnapshot {
     this.state = "completed";
     this.currentSpeedMps = 0;
@@ -316,7 +405,7 @@ export class LapTimingEngine {
       this.state = this.firstCrossingMonoMs !== null ? "running" : "armed";
     }
 
-    // Reject non-monotonic or duplicate/stale cached browser fixes before mutating state
+    // Reject non-monotonic, duplicate/stale cached, or clock-divergent browser fixes before mutating state
     if (this.prevFix !== null) {
       const dtMs = fix.t_mono_ms - this.prevFix.t_mono_ms;
       if (dtMs <= 0) {
@@ -326,7 +415,8 @@ export class LapTimingEngine {
       const isDuplicateCached =
         fix.lat === this.prevFix.lat && fix.lng === this.prevFix.lng && fix.t_gps_ms === this.prevFix.t_gps_ms;
       const isBackwardGps = fix.t_gps_ms < this.prevFix.t_gps_ms;
-      if (isDuplicateCached || isBackwardGps) {
+      const isGpsDivergent = Math.abs((fix.t_gps_ms - this.prevFix.t_gps_ms) - dtMs) > GPS_CLOCK_DIVERGENCE_MS;
+      if (isDuplicateCached || isBackwardGps || isGpsDivergent) {
         this.warning = "stale_fix";
         return { snapshot: this.getSnapshot(), firstCrossingTriggered: false, completedLap: null, outsideVenueExceeded: false };
       }
@@ -335,10 +425,10 @@ export class LapTimingEngine {
     this.totalFixIndex += 1;
     const proj = projectToFrame(this.frame, fix.lng, fix.lat);
     this.lastAccuracyM = fix.acc_m;
-    this.gpsQuality = fix.acc_m <= GATE_ACCURACY_MAX_M ? "locked" : fix.acc_m <= LAP_ACCURACY_MAX_M ? "weak" : "weak";
+    this.gpsQuality = fix.acc_m <= GATE_ACCURACY_MAX_M ? "locked" : "weak";
 
     // Venue containment monitor
-    const insideVenue = pointInPolygon(fix.lng, fix.lat, this.boundary);
+    const insideVenue = pointInBoundary(fix.lng, fix.lat, this.boundary);
     let outsideVenueExceeded = false;
     if (!insideVenue) {
       if (this.outsideSinceMonoMs === null) this.outsideSinceMonoMs = fix.t_mono_ms;

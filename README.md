@@ -25,8 +25,9 @@ Without `.env.local` the app still runs; the profile page shows a "not configure
 
 - Application checks: `npm run lint && npm run typecheck && npm test && npm run build`
 - Database checks (requires local Supabase running): `npm run db:reset && npm run db:test`
+- Real local Supabase/PostGIS timing integration (requires local Supabase running; zero mocked RPCs): `npm run test:integration:local`
 - General E2E: `npx playwright test`
 - Discovery E2E (mocked backend on `:3100`; no real database or map provider required): `npm run e2e:discovery`
-- Timing E2E (isolated local mock Supabase on `:54398` + Next.js on `:3101`; no real database required): `npm run e2e:timing`
+- Timing E2E (isolated local mock Supabase on `:54398` + Next.js on `:3101`; UI/a11y flow only, no real database): `npm run e2e:timing`
 
 Fonts load via `next/font/google` at build time, so production builds need internet access.

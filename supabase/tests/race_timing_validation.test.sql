@@ -1,7 +1,7 @@
 -- Phase 8 / M8-2: authoritative PostGIS lap validation, interpolation accuracy, idempotency,
 -- anti-cheat rejection taxonomy, 30-minute delayed upload window, payload caps, and DB burst limits.
 begin;
-select plan(41);
+select plan(51);
 
 insert into auth.users (id, raw_user_meta_data) values
  ('e8000003-0000-0000-0000-000000000001', '{"username":"m82v_admin"}'),
@@ -382,21 +382,90 @@ insert into m82v_res values (
 );
 select ok((select (v -> 'rejection_reasons') ? 'future_timestamp' from m82v_res where k='future'), 'future lap_ended_at triggers future_timestamp');
 
+-- 11b. CRITICAL-2 regression: trailing-padding shortcut around Start/Finish tip MUST be rejected
+-- Crosses Start at ~10.5s, loops around gate tip without reverse crossing, crosses Finish at ~36.8s,
+-- then appends 140 on-track fixes around the full circuit stopping just before a 3rd crossing.
+insert into m82v_res values (
+  'trailing_pad',
+  public.submit_lap_attempt(
+    (select id from m82v_ids where k='r1'),
+    'b0000001-0000-0000-0000-000000000015',
+    (
+      with mini as (
+        select 0 as ord, 300000.0 as tm, -6.5350 as lat, 106.8498 as lng union all
+        select 1, 301000.0, -6.5350, 106.8502 union all
+        select 2, 303500.0, -6.53455, 106.8502 union all
+        select 3, 306500.0, -6.53455, 106.8500 union all
+        select 4, 309500.0, -6.53455, 106.8498 union all
+        select 5, 312500.0, -6.5348, 106.8498 union all
+        select 6, 315500.0, -6.5350, 106.8498 union all
+        select 7, 318500.0, -6.5350, 106.84982 union all
+        select 8, 321500.0, -6.5350, 106.84984 union all
+        select 9, 324500.0, -6.5350, 106.84986 union all
+        select 10, 326500.0, -6.5350, 106.8499 union all
+        select 11, 327500.0, -6.5350, 106.8502
+      ),
+      pad as (
+        select 12 + k as ord, 328500.0 + k * 1000.0 as tm,
+               extensions.st_y(pt) as lat, extensions.st_x(pt) as lng
+        from (
+          select k, extensions.st_lineinterpolatepoint((select layout from m82v_layout), mod((0.125 + 0.008 + (k::numeric / 140.0) * 0.985 + 1.0), 1.0)::double precision) as pt
+          from generate_series(0, 140) as k
+        ) s
+      ),
+      all_pts as (select * from mini union all select * from pad)
+      select jsonb_agg(jsonb_build_object('t_mono_ms', tm, 't_gps_ms', 1735000000000.0 + tm, 'lat', lat, 'lng', lng, 'acc_m', 5) order by ord)
+      from all_pts
+    )
+  )
+);
+select is((select v ->> 'validation_status' from m82v_res where k='trailing_pad'), 'rejected', 'CRITICAL-2: trailing-padding shortcut lap is rejected');
+select ok(
+  (select (v -> 'rejection_reasons') ? 'incomplete_lap_progression' and (v -> 'rejection_reasons') ? 'insufficient_distance' from m82v_res where k='trailing_pad'),
+  'CRITICAL-2: bracketed lap evaluation catches incomplete_lap_progression and insufficient_distance despite trailing full-circuit padding'
+);
+
+-- 11c. HIGH-1 regression: +1 ms shifted replay of valid Lap 1 under new idempotency_key is rejected (overlapping_lap + duplicate_trace)
+insert into m82v_res values (
+  'shifted_overlap',
+  public.submit_lap_attempt(
+    (select id from m82v_ids where k='r1'),
+    'b0000001-0000-0000-0000-000000000016',
+    pg_temp.build_loop((select layout from m82v_layout), 10001, 1000, 120, 5.0, false, 0.0, 1.008)
+  )
+);
+select is((select v ->> 'validation_status' from m82v_res where k='shifted_overlap'), 'rejected', 'HIGH-1: +1 ms shifted overlapping replay is rejected');
+select ok(
+  (select (v -> 'rejection_reasons') ? 'overlapping_lap' and (v -> 'rejection_reasons') ? 'duplicate_trace' from m82v_res where k='shifted_overlap'),
+  'HIGH-1: +1 ms shifted replay tagged with overlapping_lap and duplicate_trace'
+);
+
+-- 11d. HIGH-1 positive parity: continuous back-to-back Lap 2 starting immediately at Lap 1 finish crossing (130000 ms) is VALID
+insert into m82v_res values (
+  'continuous_lap2',
+  public.submit_lap_attempt(
+    (select id from m82v_ids where k='r1'),
+    'b0000001-0000-0000-0000-000000000017',
+    pg_temp.build_loop((select layout from m82v_layout), 129048, 950, 120, 5.0, false, 0.00001, 1.008)
+  )
+);
+select is((select v ->> 'validation_status' from m82v_res where k='continuous_lap2'), 'valid', 'HIGH-1: genuine continuous back-to-back Lap 2 starting at Lap 1 finish crossing is valid');
+
 -- 12. Payload caps & strict JSON schema rejections (22023)
 select throws_ok(
-  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015', '{}'),
+  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099', '{}'),
   '22023', 'fixes must be a JSON array',
   'non-array fixes rejected with 22023'
 );
 select throws_ok(
-  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015', '[{"t_mono_ms":1,"t_gps_ms":1,"lat":-6.5,"lng":106.8,"acc_m":5}]'),
+  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099', '[{"t_mono_ms":1,"t_gps_ms":1,"lat":-6.5,"lng":106.8,"acc_m":5}]'),
   '22023', 'fixes array must contain between 2 and 600 points',
   '< 2 fixes rejected with 22023'
 );
 select throws_ok(
   format(
     'select public.submit_lap_attempt(%L, %L, (select jsonb_agg(jsonb_build_object(''t_mono_ms'',g*100,''t_gps_ms'',1735000000000+g*100,''lat'',-6.535,''lng'',106.85,''acc_m'',5)) from generate_series(1,601) g))',
-    (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015'
+    (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099'
   ),
   '22023', 'fixes array must contain between 2 and 600 points',
   '> 600 fixes rejected with 22023'
@@ -404,35 +473,35 @@ select throws_ok(
 select throws_ok(
   format(
     'select public.submit_lap_attempt(%L, %L, (select jsonb_agg(jsonb_build_object(''t_mono_ms'',g*100,''t_gps_ms'',1735000000000+g*100,''lat'',-6.535,''lng'',106.85,''acc_m'',5,''pad'',repeat(''x'',500))) from generate_series(1,300) g))',
-    (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015'
+    (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099'
   ),
   '22023', 'fixes payload exceeds 128 KB limit',
   '> 128 KB fixes payload rejected with 22023'
 );
 select throws_ok(
-  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015', '[{"t_mono_ms":1,"t_gps_ms":1,"lat":99,"lng":106.8,"acc_m":5},{"t_mono_ms":2,"t_gps_ms":2,"lat":-6.5,"lng":106.8,"acc_m":5}]'),
+  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099', '[{"t_mono_ms":1,"t_gps_ms":1,"lat":99,"lng":106.8,"acc_m":5},{"t_mono_ms":2,"t_gps_ms":2,"lat":-6.5,"lng":106.8,"acc_m":5}]'),
   '22023', 'out-of-range GPS fix at index 0',
   'out-of-range latitude rejected with 22023'
 );
 select throws_ok(
-  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015', '[{"t_mono_ms":"bad","t_gps_ms":1,"lat":-6.5,"lng":106.8,"acc_m":5},{"t_mono_ms":2,"t_gps_ms":2,"lat":-6.5,"lng":106.8,"acc_m":5}]'),
+  format('select public.submit_lap_attempt(%L, %L, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099', '[{"t_mono_ms":"bad","t_gps_ms":1,"lat":-6.5,"lng":106.8,"acc_m":5},{"t_mono_ms":2,"t_gps_ms":2,"lat":-6.5,"lng":106.8,"acc_m":5}]'),
   '22023', 'malformed GPS fix at index 0',
   'malformed fix field type rejected with 22023'
 );
 select throws_ok(
-  format('select public.submit_lap_attempt(%L, %L, %L::jsonb, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000015', '[{"t_mono_ms":1,"t_gps_ms":1,"lat":-6.5,"lng":106.8,"acc_m":5},{"t_mono_ms":2,"t_gps_ms":2,"lat":-6.5,"lng":106.8,"acc_m":5}]', '[]'),
+  format('select public.submit_lap_attempt(%L, %L, %L::jsonb, %L::jsonb)', (select id from m82v_ids where k='r1'), 'b0000001-0000-0000-0000-000000000099', '[{"t_mono_ms":1,"t_gps_ms":1,"lat":-6.5,"lng":106.8,"acc_m":5},{"t_mono_ms":2,"t_gps_ms":2,"lat":-6.5,"lng":106.8,"acc_m":5}]', '[]'),
   '22023', 'motion_summary must be a JSON object of at most 2 KB',
   'non-object motion_summary rejected with 22023'
 );
 
 -- 13. Non-bypassable DB burst rate limit (20 submissions / 60s per user)
--- r1 already submitted 14 non-replay laps in the last second. Submit 6 more (15..20) then 21st MUST fail!
+-- r1 already submitted 17 non-replay laps in the last second. Submit 3 more (18..20) then 21st MUST fail!
 do $$
 declare
   i integer;
   v_r1 uuid := (select id from m82v_ids where k='r1');
 begin
-  for i in 15..20 loop
+  for i in 18..20 loop
     perform public.submit_lap_attempt(
       v_r1,
       ('b0000001-0000-0000-0000-0000000000' || lpad(i::text, 2, '0'))::uuid,
@@ -488,6 +557,28 @@ insert into m82v_res values (
 );
 select is((select v ->> 'validation_status' from m82v_res where k='delayed_ok'), 'valid', 'pre-cutoff lap uploaded 29 min after session close is accepted as valid');
 
+-- HIGH-4 regression (within sync window): 7 consecutive replays cap lap_idempotent_replay audit writes at 5 per lap
+do $$
+declare i integer;
+begin
+  for i in 1..7 loop
+    perform public.submit_lap_attempt(
+      (select id from m82v_ids where k='r2'),
+      'b0000002-0000-0000-0000-000000000001',
+      '[{"t_mono_ms":1000,"t_gps_ms":1735000001000,"lat":-6.535,"lng":106.849,"acc_m":5},{"t_mono_ms":2000,"t_gps_ms":1735000002000,"lat":-6.535,"lng":106.851,"acc_m":5}]'::jsonb
+    );
+  end loop;
+end $$;
+reset role;
+select is(
+  (select count(*)::int from public.race_lap_audit where lap_id = (select (v ->> 'lap_id')::uuid from m82v_res where k='delayed_ok') and action = 'lap_idempotent_replay'),
+  5,
+  'HIGH-4: idempotent replay audit inserts are capped at 5 per lap within sync window'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'e8000003-0000-0000-0000-000000000004', true);
+
 -- 14b. Post-cutoff lap (armed -40m + 12m..14m = ended at -26m > closed_at -29m) uploaded within 30m window -> REJECTED with after_session_cutoff!
 insert into m82v_res values (
   'post_cutoff',
@@ -537,7 +628,8 @@ select throws_ok(
   '23514', 'sync_window_closed',
   'upload at closed_at + 31 min is refused with sync_window_closed'
 );
--- Idempotent replay of an ALREADY accepted lap still returns stored verdict even after sync window closes!
+-- Idempotent replay of an ALREADY accepted lap still returns stored verdict even after sync window closes,
+-- AND writes ZERO additional audit rows (HIGH-4)!
 select is(
   (public.submit_lap_attempt(
     (select id from m82v_ids where k='r2'),
@@ -548,6 +640,63 @@ select is(
   'idempotent replay of previously stored lap still returns stored verdict cleanly'
 );
 reset role;
+
+-- Verify post-window replay on a fresh lap (r1's valid lap, which only had 1 replay so far) writes 0 audit rows!
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'e8000003-0000-0000-0000-000000000003', true);
+select public.submit_lap_attempt(
+  (select id from m82v_ids where k='r1'),
+  'b0000001-0000-0000-0000-000000000001',
+  '[{"t_mono_ms":1000,"t_gps_ms":1735000001000,"lat":-6.535,"lng":106.849,"acc_m":5},{"t_mono_ms":2000,"t_gps_ms":1735000002000,"lat":-6.535,"lng":106.851,"acc_m":5}]'::jsonb
+) is not null;
+reset role;
+select is(
+  (select count(*)::int from public.race_lap_audit where lap_id = (select (v ->> 'lap_id')::uuid from m82v_res where k='valid') and action = 'lap_idempotent_replay'),
+  1,
+  'HIGH-4: post-sync-window idempotent replay writes zero new audit rows'
+);
+
+-- 15. expire_sessions() closes abandoned in_progress COMPETE sessions, snapshots, and open runs
+do $$
+declare
+  v_av uuid := (select venue_id from public.sessions where id = (select id from m82v_ids where k='s'));
+  v_tc uuid := (select id from m82v_ids where k='tc');
+  v_sexp uuid;
+  v_rexp uuid;
+begin
+  perform set_config('request.jwt.claim.sub', 'e8000003-0000-0000-0000-000000000002', true);
+  insert into public.sessions (title, category, starts_at, ends_at, capacity, venue_id, track_configuration_id)
+    values ('M82V Abandoned', 'track_session', now() + interval '1 hour', now() + interval '4 hours', 10, v_av, v_tc)
+    returning id into v_sexp;
+  perform public.transition_session(v_sexp, 'published');
+  perform public.transition_session(v_sexp, 'open');
+
+  perform set_config('request.jwt.claim.sub', 'e8000003-0000-0000-0000-000000000003', true);
+  perform public.request_to_join(v_sexp);
+
+  perform set_config('request.jwt.claim.sub', 'e8000003-0000-0000-0000-000000000002', true);
+  perform public.approve_join_request(id) from public.session_join_requests where session_id = v_sexp;
+  perform public.open_check_in(v_sexp);
+  perform public.verify_arrival_manual(id) from public.session_participants where session_id = v_sexp;
+  perform public.transition_session(v_sexp, 'in_progress');
+
+  perform set_config('request.jwt.claim.sub', 'e8000003-0000-0000-0000-000000000003', true);
+  v_rexp := (public.start_race_run(v_sexp, null) ->> 'run_id')::uuid;
+  perform set_config('request.jwt.claim.sub', '', true);
+
+  -- Push ends_at > 24h past now() so expire_sessions() sweeps it
+  update public.sessions
+     set starts_at = now() - interval '28 hours',
+         ends_at = now() - interval '25 hours'
+   where id = v_sexp;
+
+  perform public.expire_sessions();
+  insert into pg_temp.m82v_ids values ('s_exp', v_sexp), ('r_exp', v_rexp);
+end $$;
+
+select is((select status::text from public.sessions where id = (select id from m82v_ids where k='s_exp')), 'expired', 'expire_sessions transitions abandoned in_progress COMPETE session to expired');
+select ok((select closed_at is not null from public.race_session_configs where session_id = (select id from m82v_ids where k='s_exp')), 'expire_sessions stamps race_session_configs.closed_at');
+select ok((select status = 'aborted' and ended_at is not null from public.race_runs where id = (select id from m82v_ids where k='r_exp')), 'expire_sessions closes open race_runs on abandoned session');
 
 select * from finish();
 rollback;

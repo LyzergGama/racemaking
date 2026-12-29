@@ -102,6 +102,11 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
       {!ended && checkIn.data && (s.status !== "in_progress" || checkIn.data.verified) && (
         <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}><CheckInPanel sessionId={s.id} data={checkIn.data} /></ExpiryGate>
       )}
+      {timingEligible && raceConfig.failed && (
+        <p role="alert" data-testid="race-config-error" className="border border-signal bg-graphite p-3 text-sm text-signal">
+          {tm("configLoadFailed")}
+        </p>
+      )}
       {timingEligible && raceConfig.data && (
         <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}>
           {raceConfig.data.layout_kind === "closed_circuit" ? (

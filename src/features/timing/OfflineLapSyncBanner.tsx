@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { RefreshCw, WifiOff } from "lucide-react";
 import { createTimingRpcClient, type TimingRpcClient } from "./client";
+import { calibrateClock, type ClockCalibration } from "./clock";
 import { mapTimingError } from "./errors";
 import { LapUploadQueue } from "./queue";
 
@@ -24,8 +25,14 @@ export function OfflineLapSyncBanner({
 }) {
   const t = useTranslations();
   const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
   const client = useMemo(() => rpcClient ?? createTimingRpcClient(), [rpcClient]);
   const queue = useMemo(() => uploadQueue ?? new LapUploadQueue(), [uploadQueue]);
+  const calRef = useRef<ClockCalibration | null>(null);
+  const flushingRef = useRef(false);
 
   const [pendingCount, setPendingCount] = useState(0);
   const [expiredCount, setExpiredCount] = useState(0);
@@ -34,16 +41,30 @@ export function OfflineLapSyncBanner({
 
   const flush = useCallback(
     async (forceRetry = false) => {
-      const all = await queue.listPending();
-      const relevant = sessionId ? all.filter((p) => p.sessionId === sessionId) : all;
-      if (relevant.length === 0) {
-        setPendingCount(0);
-        return;
-      }
-
-      setSyncing(true);
+      if (flushingRef.current) return;
+      flushingRef.current = true;
       try {
+        const all = await queue.listPending();
+        const relevant = sessionId ? all.filter((p) => p.sessionId === sessionId) : all;
+        if (relevant.length === 0) {
+          setPendingCount(0);
+          return;
+        }
+
+        // Calibrate against server clock before running expiry purge so skewed device wall clocks
+        // can never prematurely delete valid offline laps before upload is even attempted (HIGH-5).
+        if (!calRef.current) {
+          try {
+            calRef.current = await calibrateClock(() => client.getTimingClock(), undefined, 1);
+          } catch {
+            setPendingCount(relevant.length);
+            return;
+          }
+        }
+
+        setSyncing(true);
         const mono = typeof performance !== "undefined" ? performance.now() : Date.now();
+        const serverNow = calRef.current.estimateServerMs(mono);
         const report = await queue.flush(
           async (packet) => {
             const res = await client.submitLapAttempt({
@@ -56,7 +77,7 @@ export function OfflineLapSyncBanner({
               ? { ok: true, verdict: res.data }
               : { ok: false, error: res.error, transient: res.transient };
           },
-          Date.now(),
+          serverNow,
           mono,
           forceRetry,
         );
@@ -70,13 +91,14 @@ export function OfflineLapSyncBanner({
         const afterRelevant = sessionId ? after.filter((p) => p.sessionId === sessionId) : after;
         setPendingCount(afterRelevant.length);
         if (report.acknowledged.length > 0) {
-          router.refresh();
+          routerRef.current.refresh();
         }
       } finally {
         setSyncing(false);
+        flushingRef.current = false;
       }
     },
-    [client, queue, router, sessionId],
+    [client, queue, sessionId],
   );
 
   useEffect(() => {

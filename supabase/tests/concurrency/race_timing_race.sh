@@ -168,6 +168,7 @@ q "update public.race_runs set armed_at = now() - interval '10 minutes' where id
 
 make_trace() {
   local base="$1"
+  local step="${2:-1000}"
   q "
 with cfg as (select layout from public.race_session_configs where session_id = '$S1'),
 pts as (
@@ -182,17 +183,17 @@ pts as (
   from cfg, generate_series(0, 120) as k
 )
 select jsonb_agg(jsonb_build_object(
-  't_mono_ms', $base + k * 1000,
-  't_gps_ms', 1735000000000 + $base + k * 1000,
+  't_mono_ms', $base + k * $step,
+  't_gps_ms', 1735000000000 + $base + k * $step,
   'lat', extensions.st_y(pt),
   'lng', extensions.st_x(pt),
   'acc_m', 5
 ) order by k)::text from pts;
 "
 }
-TRACE=$(make_trace 10000)
-TRACE2=$(make_trace 20000)
-TRACE3=$(make_trace 30000)
+TRACE=$(make_trace 10000 1000)
+TRACE2=$(make_trace 20000 980)
+TRACE3=$(make_trace 30000 1020)
 
 # 1. Five parallel submit_lap_attempt calls with identical idempotency_key
 IDEMP='d8000001-0000-0000-0000-000000000001'

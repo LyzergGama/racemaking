@@ -20,6 +20,7 @@ export const REJECTION_REASONS = [
   "after_session_cutoff",
   "future_timestamp",
   "duplicate_trace",
+  "overlapping_lap",
 ] as const;
 
 export type LapRejectionReason = (typeof REJECTION_REASONS)[number];
@@ -33,9 +34,16 @@ const polygonSchema = z.object({
   type: z.literal("Polygon"),
   coordinates: z.array(z.array(coordSchema).min(4)).min(1),
 });
+const multiPolygonSchema = z.object({
+  type: z.literal("MultiPolygon"),
+  coordinates: z.array(z.array(z.array(coordSchema).min(4)).min(1)).min(1),
+});
+const boundarySchema = z.union([polygonSchema, multiPolygonSchema]);
 
 export type GeoJsonLineString = z.infer<typeof lineStringSchema>;
 export type GeoJsonPolygon = z.infer<typeof polygonSchema>;
+export type GeoJsonMultiPolygon = z.infer<typeof multiPolygonSchema>;
+export type GeoJsonBoundary = z.infer<typeof boundarySchema>;
 
 export const raceSessionConfigSchema = z.object({
   config_id: z.string().uuid(),
@@ -50,7 +58,7 @@ export const raceSessionConfigSchema = z.object({
   session_starts_at: z.string(),
   session_ends_at: z.string(),
   closed_at: z.string().nullable(),
-  boundary: polygonSchema,
+  boundary: boundarySchema,
   layout: lineStringSchema,
   start_finish_line: lineStringSchema,
   finish_line: lineStringSchema.nullable(),

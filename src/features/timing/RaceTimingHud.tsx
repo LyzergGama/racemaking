@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Flag, Gauge, RefreshCw, ShieldAlert, Square, Timer, WifiOff } from "lucide-react";
@@ -16,7 +17,7 @@ import {
 } from "./capture";
 import { createTimingRpcClient, type TimingRpcClient } from "./client";
 import { calibrateClock, effectiveCutoffMs, type ClockCalibration } from "./clock";
-import { LapTimingEngine, type EngineSnapshot, type TimingWarning } from "./engine";
+import { GPS_DROPOUT_MS, LapTimingEngine, type EngineSnapshot, type TimingWarning } from "./engine";
 import { mapTimingError, rejectionReasonKey } from "./errors";
 import { LapUploadQueue } from "./queue";
 import {
@@ -27,9 +28,12 @@ import {
   type GpsQuality,
   type LapVerdict,
   type PersonalLap,
+  type QueuedLapPacket,
   type RaceSessionConfig,
   type TimingRunPhase,
 } from "./types";
+
+export const HOLD_TO_STOP_MS = 1500;
 
 type RunLapEntry = {
   idempotencyKey: string;
@@ -52,10 +56,11 @@ export type RaceTimingHudProps = {
 };
 
 /**
- * Passive zero-touch OLED dark closed-circuit lap timing HUD (ADR 0019 §3, §4, §9, §10).
+ * Passive zero-touch OLED dark closed-circuit lap timing HUD (ADR 0019 §3, §4, §9, §10, §11).
  * - Explicit rider opt-in (online pre-grid arming).
  * - Foreground GPS only, no background tracking, no moving map.
- * - Motion-locked controls (> 10 km/h) so rider never interacts while moving.
+ * - Motion-locked controls (> 10 km/h) + stationary 1.5 s hold-to-stop gesture.
+ * - Automatic GPS termination at session cutoff or >= 15 s sustained venue-boundary exit.
  * - Continuous Start/Finish session clock + automatic lap rollover.
  * - Temporary IndexedDB queue for offline completed lap packets with immediate purge on ack/expiry.
  */
@@ -70,6 +75,11 @@ export function RaceTimingHud({
   motionStarter = startMotionCollector,
 }: RaceTimingHudProps) {
   const t = useTranslations();
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
 
   const client = useMemo(() => rpcClient ?? createTimingRpcClient(), [rpcClient]);
   const queue = useMemo(() => uploadQueue ?? new LapUploadQueue(), [uploadQueue]);
@@ -81,6 +91,13 @@ export function RaceTimingHud({
   const calRef = useRef<ClockCalibration | null>(null);
   const armMonoRef = useRef<number>(0);
   const runIdRef = useRef<string | null>(null);
+  const lastFixWallMonoRef = useRef<number | null>(null);
+  const autoStoppingRef = useRef<boolean>(false);
+  const flushingRef = useRef<boolean>(false);
+  const flushQueuedForceRef = useRef<boolean | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const holdStartRef = useRef<number | null>(null);
+  const loadedMountSessionRef = useRef<string | null>(null);
 
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>("");
   const [phase, setPhase] = useState<TimingRunPhase>("ready");
@@ -90,6 +107,7 @@ export function RaceTimingHud({
   const [warning, setWarning] = useState<TimingWarning | null>(null);
   const [wakeWarning, setWakeWarning] = useState<"unsupported" | "denied" | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [outsideVenueStopped, setOutsideVenueStopped] = useState<boolean>(false);
   const [expiredNoticeCount, setExpiredNoticeCount] = useState<number>(0);
 
   const [isMoving, setIsMoving] = useState(false);
@@ -102,6 +120,7 @@ export function RaceTimingHud({
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [stopping, setStopping] = useState<boolean>(false);
+  const [holdProgress, setHoldProgress] = useState<number>(0);
 
   const cutoffMs = useMemo(
     () => effectiveCutoffMs(config.session_ends_at, config.closed_at),
@@ -123,27 +142,59 @@ export function RaceTimingHud({
     return { bestLapMs: best, previousLapMs: prev, validCount: allValid.length };
   }, [runLaps, initialLaps]);
 
-  const applyVerdict = useCallback((idempotencyKey: string, verdict: LapVerdict) => {
-    setRunLaps((prev) =>
-      prev.map((l) =>
-        l.idempotencyKey === idempotencyKey
-          ? {
-              ...l,
-              status: verdict.validation_status,
-              serverLapMs: verdict.server_lap_ms,
-              rejectionReasons: verdict.rejection_reasons,
-            }
-          : l,
-      ),
-    );
+  const applyVerdict = useCallback((packet: QueuedLapPacket, verdict: LapVerdict) => {
+    setRunLaps((prev) => {
+      const exists = prev.some((l) => l.idempotencyKey === packet.idempotencyKey);
+      if (exists) {
+        return prev.map((l) =>
+          l.idempotencyKey === packet.idempotencyKey
+            ? {
+                ...l,
+                status: verdict.validation_status,
+                serverLapMs: verdict.server_lap_ms,
+                rejectionReasons: verdict.rejection_reasons,
+              }
+            : l,
+        );
+      }
+      // Pre-reload queued packet acknowledged on mount: surface immediately in HUD list (MEDIUM-5)
+      return [
+        {
+          idempotencyKey: packet.idempotencyKey,
+          lapIndex: verdict.lap_number,
+          provisionalLapMs: packet.provisionalLapMs,
+          status: verdict.validation_status,
+          serverLapMs: verdict.server_lap_ms,
+          rejectionReasons: verdict.rejection_reasons,
+        },
+        ...prev,
+      ];
+    });
   }, []);
 
   const flushPendingQueue = useCallback(
     async (forceRetry = false) => {
+      if (flushingRef.current) {
+        flushQueuedForceRef.current = Boolean(flushQueuedForceRef.current) || forceRetry;
+        return;
+      }
+      flushingRef.current = true;
       setSyncing(true);
       try {
+        // Ensure server-calibrated time before running expiry purge (prevents premature purge on skewed clocks)
+        if (!calRef.current) {
+          try {
+            calRef.current = await calibrateClock(() => client.getTimingClock(), undefined, 1);
+          } catch {
+            const pending = await queue.listPending();
+            const forSession = pending.filter((p) => p.sessionId === config.session_id);
+            setPendingCount(forSession.length);
+            return;
+          }
+        }
+
         const mono = typeof performance !== "undefined" ? performance.now() : Date.now();
-        const serverNow = calRef.current ? calRef.current.estimateServerMs(mono) : Date.now();
+        const serverNow = calRef.current.estimateServerMs(mono);
         const report = await queue.flush(
           async (packet) => {
             const res = await client.submitLapAttempt({
@@ -162,7 +213,10 @@ export function RaceTimingHud({
         );
 
         for (const item of report.acknowledged) {
-          applyVerdict(item.packet.idempotencyKey, item.verdict);
+          applyVerdict(item.packet, item.verdict);
+        }
+        if (report.acknowledged.length > 0) {
+          routerRef.current.refresh();
         }
         for (const item of report.permanentlyFailed) {
           setRunLaps((prev) =>
@@ -182,12 +236,28 @@ export function RaceTimingHud({
         setPendingCount(report.remainingCount);
       } finally {
         setSyncing(false);
+        flushingRef.current = false;
+        if (flushQueuedForceRef.current !== null) {
+          const nextForce = flushQueuedForceRef.current;
+          flushQueuedForceRef.current = null;
+          void flushPendingQueue(nextForce);
+        }
       }
     },
-    [applyVerdict, client, queue],
+    [applyVerdict, client, config.session_id, queue],
   );
 
+  const cancelHoldToStop = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      clearInterval(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    holdStartRef.current = null;
+    setHoldProgress(0);
+  }, []);
+
   const stopHardware = useCallback(async () => {
+    cancelHoldToStop();
     gpsRef.current?.stop();
     gpsRef.current = null;
     motionRef.current?.stop();
@@ -196,7 +266,20 @@ export function RaceTimingHud({
       await wakeRef.current.release();
       wakeRef.current = null;
     }
-  }, []);
+  }, [cancelHoldToStop]);
+
+  // Clear any pending hold timer if movement starts or run leaves active phase (without sync setState in effect)
+  const isMovingRef = useRef(false);
+  useEffect(() => {
+    isMovingRef.current = isMoving;
+    if (isMoving || (phase !== "armed" && phase !== "running" && phase !== "paused")) {
+      if (holdTimerRef.current !== null) {
+        clearInterval(holdTimerRef.current);
+        holdTimerRef.current = null;
+      }
+      holdStartRef.current = null;
+    }
+  }, [isMoving, phase]);
 
   // Cleanup hardware handles on unmount
   useEffect(() => {
@@ -205,7 +288,7 @@ export function RaceTimingHud({
     };
   }, [stopHardware]);
 
-  // 10 Hz passive live timer tick while running/armed + automatic GPS hardware cutoff at session ends_at/closed_at
+  // 10 Hz passive live timer tick while running/armed + automatic GPS hardware cutoff & GPS-loss speed decay
   useEffect(() => {
     if (phase !== "running" && phase !== "armed" && phase !== "paused") return;
     const id = setInterval(() => {
@@ -217,6 +300,10 @@ export function RaceTimingHud({
         setPhase("completed");
         setIsMoving(false);
         return;
+      }
+      // If GPS stops delivering fixes for > 5 s (e.g. covered pit garage), unlock motion lock so rider is never trapped (HIGH-5)
+      if (lastFixWallMonoRef.current !== null && mono - lastFixWallMonoRef.current > GPS_DROPOUT_MS) {
+        setIsMoving(false);
       }
       if (phase === "running") {
         setDisplayNowMonoMs(Math.max(0, mono - armMonoRef.current));
@@ -240,8 +327,10 @@ export function RaceTimingHud({
     };
   }, [flushPendingQueue, pendingCount]);
 
-  // Load any previously queued packets for this session on mount
+  // Load any previously queued packets for this session once on mount
   useEffect(() => {
+    if (loadedMountSessionRef.current === config.session_id) return;
+    loadedMountSessionRef.current = config.session_id;
     void (async () => {
       const pending = await queue.listPending();
       const forSession = pending.filter((p) => p.sessionId === config.session_id);
@@ -253,6 +342,7 @@ export function RaceTimingHud({
   }, [config.session_id, flushPendingQueue, queue]);
 
   const applyEngineSnapshot = useCallback((snap: EngineSnapshot) => {
+    if (snap.isMoving) cancelHoldToStop();
     setIsMoving(snap.isMoving);
     setLastAccuracyM(snap.lastAccuracyM);
     setGpsQuality(snap.gpsQuality);
@@ -263,7 +353,47 @@ export function RaceTimingHud({
     if (snap.state === "running") setPhase("running");
     else if (snap.state === "paused") setPhase("paused");
     else if (snap.state === "armed") setPhase("armed");
-  }, []);
+  }, [cancelHoldToStop]);
+
+  const handleStopTiming = useCallback(async () => {
+    if (isMovingRef.current || stopping) return;
+    setStopping(true);
+    try {
+      await stopHardware();
+      engineRef.current?.complete();
+      setPhase("completed");
+      setIsMoving(false);
+      if (runIdRef.current) {
+        const res = await client.finishRaceRun(runIdRef.current);
+        if (!res.ok) {
+          setErrorKey(mapTimingError(res.error));
+        }
+      }
+      await flushPendingQueue(true);
+    } finally {
+      setStopping(false);
+    }
+  }, [client, flushPendingQueue, stopHardware, stopping]);
+
+  const startHoldToStop = useCallback(() => {
+    if (isMovingRef.current || stopping || holdStartRef.current !== null) return;
+    const started = Date.now();
+    holdStartRef.current = started;
+    setHoldProgress(1);
+    holdTimerRef.current = setInterval(() => {
+      if (holdStartRef.current === null || isMovingRef.current) {
+        cancelHoldToStop();
+        return;
+      }
+      const elapsed = Date.now() - holdStartRef.current;
+      const pct = Math.min(100, Math.round((elapsed / HOLD_TO_STOP_MS) * 100));
+      setHoldProgress(pct);
+      if (elapsed >= HOLD_TO_STOP_MS) {
+        cancelHoldToStop();
+        void handleStopTiming();
+      }
+    }, 50);
+  }, [cancelHoldToStop, handleStopTiming, stopping]);
 
   const handleArmTiming = async () => {
     if (!config.session_id) {
@@ -273,6 +403,9 @@ export function RaceTimingHud({
     setPhase("arming");
     setErrorKey(null);
     setWakeWarning(null);
+    setOutsideVenueStopped(false);
+    autoStoppingRef.current = false;
+    lastFixWallMonoRef.current = null;
 
     try {
       calRef.current = await calibrateClock(() => client.getTimingClock());
@@ -311,6 +444,7 @@ export function RaceTimingHud({
     gpsRef.current = gpsStarter({
       armMonoMs: armMonoRef.current,
       onFix: (fix) => {
+        lastFixWallMonoRef.current = typeof performance !== "undefined" ? performance.now() : Date.now();
         setDisplayNowMonoMs(fix.t_mono_ms);
         const result = engine.processFix(fix);
         applyEngineSnapshot(result.snapshot);
@@ -348,10 +482,32 @@ export function RaceTimingHud({
             await flushPendingQueue(true);
           })();
         }
+
+        // ADR 0019 §3 & §9: sustained >= 15 s exit outside approved venue boundary immediately stops foreground GPS (HIGH-3)
+        if (result.outsideVenueExceeded && !autoStoppingRef.current) {
+          autoStoppingRef.current = true;
+          setOutsideVenueStopped(true);
+          void (async () => {
+            await stopHardware();
+            engine.complete();
+            setPhase("completed");
+            setIsMoving(false);
+            if (runIdRef.current) {
+              await client.finishRaceRun(runIdRef.current);
+            }
+            await flushPendingQueue(true);
+          })();
+        }
       },
       onQualityError: (q) => {
+        if (q === "lost") {
+          const snap = engine.markGpsLost();
+          applyEngineSnapshot(snap);
+          return;
+        }
         setGpsQuality(q);
         if (q === "denied" || q === "unsupported" || q === "insecure") {
+          setIsMoving(false);
           setPhase("error");
           void stopHardware();
         }
@@ -371,26 +527,6 @@ export function RaceTimingHud({
         }
       },
     });
-  };
-
-  const handleStopTiming = async () => {
-    if (isMoving || stopping) return;
-    setStopping(true);
-    try {
-      await stopHardware();
-      engineRef.current?.complete();
-      setPhase("completed");
-      setIsMoving(false);
-      if (runIdRef.current) {
-        const res = await client.finishRaceRun(runIdRef.current);
-        if (!res.ok) {
-          setErrorKey(mapTimingError(res.error));
-        }
-      }
-      await flushPendingQueue(true);
-    } finally {
-      setStopping(false);
-    }
   };
 
   const sessionElapsedMs =
@@ -565,7 +701,7 @@ export function RaceTimingHud({
             </div>
           </div>
 
-          {/* Stationary-only stop control */}
+          {/* Stationary-only 1.5 s hold-to-stop control (ADR 0019 §11 Rule 4) */}
           <div className="space-y-2">
             {isMoving && (
               <p role="status" data-testid="motion-lock-banner" className="font-mono text-xs text-signal">
@@ -574,19 +710,64 @@ export function RaceTimingHud({
             )}
             <button
               type="button"
-              onClick={handleStopTiming}
               disabled={isMoving || stopping}
               data-testid="stop-timing-btn"
-              className="inline-flex min-h-12 w-full items-center justify-center gap-2 border border-signal px-4 font-display text-xl tracking-wide text-signal disabled:cursor-not-allowed disabled:opacity-40"
+              onPointerDown={(e) => {
+                if (e.pointerType === "mouse" && e.button !== 0) return;
+                startHoldToStop();
+              }}
+              onPointerUp={cancelHoldToStop}
+              onPointerLeave={cancelHoldToStop}
+              onPointerCancel={cancelHoldToStop}
+              onBlur={cancelHoldToStop}
+              onContextMenu={(e) => e.preventDefault()}
+              onKeyDown={(e) => {
+                if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+                  e.preventDefault();
+                  startHoldToStop();
+                }
+              }}
+              onKeyUp={(e) => {
+                if (e.key === " " || e.key === "Enter") {
+                  e.preventDefault();
+                  cancelHoldToStop();
+                }
+              }}
+              className="relative inline-flex min-h-12 w-full select-none items-center justify-center gap-2 overflow-hidden border border-signal px-4 font-display text-xl tracking-wide text-signal disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Square size={16} aria-hidden />
-              {stopping ? t("timing.stopping") : t("timing.stop")}
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 left-0 bg-signal/25 transition-[width] duration-75"
+                style={{ width: `${holdProgress}%` }}
+              />
+              <span
+                role="progressbar"
+                aria-label={t("timing.holdToStop")}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={holdProgress}
+                className="sr-only"
+              />
+              <Square size={16} className="relative z-10" aria-hidden />
+              <span className="relative z-10">
+                {stopping
+                  ? t("timing.stopping")
+                  : holdProgress > 0
+                    ? t("timing.holdingToStop")
+                    : t("timing.holdToStop")}
+              </span>
             </button>
           </div>
         </div>
       )}
 
       {/* Error & offline sync notices */}
+      {outsideVenueStopped && (
+        <p role="alert" data-testid="outside-venue-stopped" className="border border-signal bg-graphite p-3 text-sm text-signal">
+          {t("timing.outsideVenueStopped")}
+        </p>
+      )}
+
       {errorKey && (
         <p role="alert" data-testid="timing-error" className="border border-signal bg-graphite p-3 text-sm text-signal">
           {t(errorKey)}

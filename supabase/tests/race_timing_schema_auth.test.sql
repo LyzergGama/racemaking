@@ -1,7 +1,7 @@
 -- Phase 8 / M8-2: race timing schema, RLS hygiene, run authorization, vehicle binding,
 -- mid-session membership freeze, anonymous GROUP results (ADR 0014 A7), and account-deletion cascades.
 begin;
-select plan(69);
+select plan(74);
 
 -- Test users
 insert into auth.users (id, raw_user_meta_data) values
@@ -14,7 +14,8 @@ insert into auth.users (id, raw_user_meta_data) values
  ('e8000002-0000-0000-0000-000000000007', '{"username":"m82_r5_untimed"}'),
  ('e8000002-0000-0000-0000-000000000008', '{"username":"m82_outsider"}'),
  ('e8000002-0000-0000-0000-000000000009', '{"username":"m82_del_org"}'),
- ('e8000002-0000-0000-0000-000000000010', '{"username":"m82_r6_rejoin_rm"}');
+ ('e8000002-0000-0000-0000-000000000010', '{"username":"m82_r6_rejoin_rm"}'),
+ ('e8000002-0000-0000-0000-000000000011', '{"username":"m82_r7_early_left"}');
 update public.profiles set role = 'admin' where id = 'e8000002-0000-0000-0000-000000000001';
 
 create temp table m82_ids (k text primary key, id uuid not null);
@@ -227,10 +228,16 @@ select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000007
 select public.request_to_join((select id from m82_ids where k='s_race'));
 select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000010', true);
 select public.request_to_join((select id from m82_ids where k='s_race'));
+select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000011', true);
+select public.request_to_join((select id from m82_ids where k='s_race'));
 
 -- Organizer approves all
 select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000002', true);
 select public.approve_join_request(id) from public.session_join_requests where session_id in (select id from m82_ids where k in ('s_race','s_drag','s_p2p','s_ride'));
+
+-- HIGH-2 setup: r7_early_left voluntarily leaves while open, BEFORE check-in and BEFORE session ever starts!
+select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000011', true);
+select public.leave_session((select id from m82_ids where k='s_race'));
 
 -- Edge case setup for r6: leaves voluntarily while open, then rejoins, then gets approved again so they have BOTH a 'left' row and later a 'removed' row!
 select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000010', true);
@@ -482,11 +489,20 @@ select is(public.get_session_race_results((select id from m82_ids where k='s_rac
 select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000008', true);
 select is(public.get_session_race_results((select id from m82_ids where k='s_race')), null, 'non-participant cannot read results board');
 
--- RIDE session returns null
+-- HIGH-2 regression: pre-start left participant (left while open, before check-in/start) is denied!
+select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000011', true);
+select is(public.get_session_race_results((select id from m82_ids where k='s_race')), null, 'HIGH-2: participant who left before check-in/start cannot read results board');
+
+-- RIDE & non-closed-circuit (drag / point_to_point) sessions return null (Decision 2, Decision 9, LOW-2)
 select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000003', true);
 select is(public.get_session_race_results((select id from m82_ids where k='s_ride')), null, 'RIDE session returns null from get_session_race_results');
+select is(public.get_session_race_results((select id from m82_ids where k='s_drag')), null, 'LOW-2: drag point_to_point session returns null from get_session_race_results for participant');
+select is(public.get_session_race_results((select id from m82_ids where k='s_p2p')), null, 'LOW-2: point_to_point track_session returns null from get_session_race_results');
+select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000002', true);
+select is(public.get_session_race_results((select id from m82_ids where k='s_drag')), null, 'LOW-2: drag point_to_point session returns null from get_session_race_results for organizer');
 
 -- 7. Personal history & owner-only isolation (list_my_laps, get_my_run, finish_race_run)
+select set_config('request.jwt.claim.sub', 'e8000002-0000-0000-0000-000000000003', true);
 select is(jsonb_array_length(public.list_my_laps((select id from m82_ids where k='s_race'), 50)), 2, 'r1 sees both of their own laps in list_my_laps');
 select is(public.get_my_run((select id from m82_ids where k='run1')) ->> 'vehicle_label', 'Honda Civic Type R (2023)', 'r1 can read own run via get_my_run');
 select is(public.get_my_run((select id from m82_ids where k='run2')), null, 'r1 cannot read r2 run via get_my_run');
@@ -515,11 +531,16 @@ select throws_ok(
 );
 reset role;
 
--- Only 1 run stays open ('armed'/'running') for r1 (previous runs auto-closed)
+-- Only 1 run stays open ('armed'/'running') for r1 (previous runs auto-closed) AND auto-closes are audited (LOW-3)
 select is(
   (select count(*)::int from public.race_runs where session_id = (select id from m82_ids where k='s_race') and user_id = 'e8000002-0000-0000-0000-000000000003' and status in ('armed','running')),
   1,
   'starting a new run closes prior open runs so at most 1 run is open per rider'
+);
+select is(
+  (select count(*)::int from public.race_lap_audit where action = 'run_finished' and run_id in (select id from public.race_runs where session_id = (select id from m82_ids where k='s_race') and user_id = 'e8000002-0000-0000-0000-000000000003')),
+  9,
+  'LOW-3: manual finish (1) + auto-closing prior open runs on start_race_run (8) all write run_finished audit rows'
 );
 
 -- 8. Post-completion & post-ends_at behavior: results stay readable while private access expires strictly at ends_at

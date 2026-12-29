@@ -161,14 +161,24 @@ test.describe("Phase 8 RACE timing end-to-end flow", () => {
     await expect(page.getByTestId("offline-queue-banner")).toHaveCount(0);
     await expect(page.getByText(/melebihi 15 m/i)).toBeVisible();
 
-    // 5. Rider comes to a full stop -> Stop unlocks -> finishes run cleanly
+    // 5. Rider comes to a full stop -> Stop unlocks -> brief click does NOT stop, 1.5 s hold-to-stop finishes cleanly
     await page.evaluate(() => {
       const push = (window as unknown as { __rmPushFix: (la: number, ln: number, a: number, d: number) => void }).__rmPushFix;
       push(-6.535, 106.8501, 5, 2000);
       push(-6.535, 106.850101, 5, 2000);
     });
-    await expect(page.getByTestId("stop-timing-btn")).toBeEnabled();
-    await page.getByTestId("stop-timing-btn").click();
+    const stopBtn = page.getByTestId("stop-timing-btn");
+    await expect(stopBtn).toBeEnabled();
+    // Single tap must NOT accidentally end run
+    await stopBtn.click();
+    await expect(page.getByTestId("timing-phase-badge")).toHaveText("BERJALAN");
+    // Stationary 1.5 s hold-to-stop ends run cleanly
+    const box = await stopBtn.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(1650);
+    await page.mouse.up();
     await expect(page.getByTestId("timing-phase-badge")).toHaveText("SELESAI");
 
     // 6. Session completes & passes ends_at -> /sessions/joined/[id] drops ALL private fields and links to anonymous results-only page
