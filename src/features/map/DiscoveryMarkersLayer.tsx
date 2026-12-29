@@ -3,24 +3,44 @@
 import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useTranslations } from "next-intl";
+import { formatDiscoveryDistance } from "./discovery/distance";
 import { DiscoveryMarkers, type MarkerHandlers, type MarkerLabels } from "./discovery/markers";
-import type { DiscoveryResult } from "./discovery/types";
+import { isFrozenSession, type DiscoveryResult, type DiscoverySort } from "./discovery/types";
 
-/** Renders nothing itself; keeps the DOM markers on the map in sync with the discovery result and selection. */
-export function DiscoveryMarkersLayer({ map, result, selectedSpotKey, onSelectSpot, onZoomCell }: { map: MapLibreMap | null; result: DiscoveryResult | null; selectedSpotKey: string | null } & MarkerHandlers) {
+/** Renders nothing itself; keeps the accessible DOM markers on the map in sync with nearby discovery results and selection. */
+export function DiscoveryMarkersLayer({
+  map,
+  result,
+  sort,
+  selectedSpotKey,
+  onSelectSpot,
+}: {
+  map: MapLibreMap | null;
+  result: DiscoveryResult | null;
+  sort: DiscoverySort;
+  selectedSpotKey: string | null;
+} & MarkerHandlers) {
   const t = useTranslations("discovery");
-  const labels = useRef<MarkerLabels>({ cell: () => "", stack: () => "", single: () => "" });
-  const handlers = useRef<MarkerHandlers>({ onSelectSpot, onZoomCell });
+  const labels = useRef<MarkerLabels>({ stack: () => "", single: () => "" });
+  const handlers = useRef<MarkerHandlers>({ onSelectSpot });
   const manager = useRef<DiscoveryMarkers | null>(null);
   const resultRef = useRef(result);
+  const sortRef = useRef(sort);
   const selectedRef = useRef(selectedSpotKey);
+
   useEffect(() => {
     labels.current = {
-      cell: (n) => t("markerCell", { n }),
       stack: (n) => t("markerStack", { n }),
-      single: (spot) => t("markerSingle", { category: t(`category.${spot.sessions[0].category}`) }),
+      single: (spot) => {
+        const s = spot.sessions[0];
+        const category = t(`category.${s.category}`);
+        const distance = formatDiscoveryDistance(s.distanceM);
+        return isFrozenSession(s)
+          ? t("markerSingleFrozen", { category, distance })
+          : t("markerSingle", { category, distance });
+      },
     };
-    handlers.current = { onSelectSpot, onZoomCell };
+    handlers.current = { onSelectSpot };
     manager.current?.setLabels(labels.current);
   });
 
@@ -29,8 +49,13 @@ export function DiscoveryMarkersLayer({ map, result, selectedSpotKey, onSelectSp
     let gone = false;
     import("maplibre-gl").then((ml) => {
       if (gone) return;
-      manager.current = new DiscoveryMarkers(map, ml, { cell: (n) => labels.current.cell(n), stack: (n) => labels.current.stack(n), single: (s) => labels.current.single(s) }, { onSelectSpot: (k) => handlers.current.onSelectSpot(k), onZoomCell: (lo, la) => handlers.current.onZoomCell(lo, la) });
-      manager.current.update(resultRef.current, selectedRef.current);
+      manager.current = new DiscoveryMarkers(
+        map,
+        ml,
+        { stack: (n) => labels.current.stack(n), single: (s) => labels.current.single(s) },
+        { onSelectSpot: (k) => handlers.current.onSelectSpot(k) },
+      );
+      manager.current.update(resultRef.current, sortRef.current, selectedRef.current);
     });
     return () => {
       gone = true;
@@ -41,8 +66,10 @@ export function DiscoveryMarkersLayer({ map, result, selectedSpotKey, onSelectSp
 
   useEffect(() => {
     resultRef.current = result;
+    sortRef.current = sort;
     selectedRef.current = selectedSpotKey;
-    manager.current?.update(result, selectedSpotKey);
-  }, [result, selectedSpotKey]);
+    manager.current?.update(result, sort, selectedSpotKey);
+  }, [result, sort, selectedSpotKey]);
+
   return null;
 }

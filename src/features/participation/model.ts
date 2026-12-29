@@ -67,14 +67,14 @@ export function deriveRiderState(rows: readonly MyJoinRequest[], sessionId: stri
   return { kind: "none" };
 }
 
-/** A new request is offered only while the session is `open` and the person has no live or final decision. The database re-checks all of it. */
-export const canRequestJoin = (state: RiderState, sessionStatus: SessionStatus): boolean =>
-  sessionStatus === "open" && (state.kind === "none" || state.kind === "withdrawn" || state.kind === "left" || state.kind === "closed");
+/** A new request is offered only while the session is `open`, accepting requests (not frozen by check-in), and the person has no live or final decision. The database re-checks all of it. */
+export const canRequestJoin = (state: RiderState, sessionStatus: SessionStatus, acceptsRequests = sessionStatus === "open"): boolean =>
+  sessionStatus === "open" && acceptsRequests && (state.kind === "none" || state.kind === "withdrawn" || state.kind === "left" || state.kind === "closed");
 
-/** Why a request cannot be made right now, from the session status alone. */
-export type RegistrationPhase = "not_open_yet" | "open" | "full" | "closed";
-export const registrationPhase = (s: SessionStatus): RegistrationPhase =>
-  s === "open" ? "open" : s === "full" ? "full" : s === "published" || s === "draft" ? "not_open_yet" : "closed";
+/** Why a request cannot be made right now, from the session status and check-in freeze flag. */
+export type RegistrationPhase = "not_open_yet" | "open" | "frozen" | "full" | "closed";
+export const registrationPhase = (s: SessionStatus, acceptsRequests = s === "open"): RegistrationPhase =>
+  s === "open" ? (acceptsRequests ? "open" : "frozen") : s === "full" ? "full" : s === "published" || s === "draft" ? "not_open_yet" : "closed";
 
 export const seatsLeft = (capacity: number, active: number) => Math.max(0, capacity - active);
 /** Organizer controls: `open` is reached by the organizer from `published` only (transition_session; `full` is system-only). */

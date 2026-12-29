@@ -1,16 +1,31 @@
 # RaceMAKING
 
-Phases 0–4 completed: architecture and setup, frontend shell, authentication and profiles, vehicle garage, and interactive map/route editor. Supabase is running locally; nothing is hosted yet. Phase and milestone status: [docs/ROADMAP.md](docs/ROADMAP.md). Venue administration (M6-A) is at `/admin/venues`, administrators only; see [ADR 0010](docs/adr/0010-venue-catalogue.md). Promote a local test account with `update public.profiles set role = 'admin' where username = '...';` in Supabase Studio.
+Mobile-first automotive community and motorsport session discovery platform by DeadLast.ltd targeting Indonesia (**FIND YOUR OPPONENT.**).
+
+## Project status
+
+- **Phases 0–6 (DONE, PRs #1–#12, `main` at `0becbdf`):** architecture and foundation, frontend shell, authentication and profiles, vehicle garage, interactive map and routes, session management and public discovery, approved venue catalogue/boundaries/track configurations/geometry integration, join requests and participants, countdown and directions, arrival verification and start gates, and strict participant private-access expiry at `sessions.ends_at`.
+- **Phase 7 (IN PROGRESS on `feat/phase7-nearby-discovery`):** fixed 100 km device-GPS nearby discovery across MAP and SESSIONS (`sessions_nearby`, [ADR 0018](docs/adr/0018-nearby-discovery.md)). `sessions_in_bounds` remains operational until the separate post-deployment M7-6 cutover.
+- Detailed phase history, planned systems, and unresolved public launch blockers (including Q3 sparse-area privacy, Q7 server-side rate limiting, and production GPS request-body logging audit): [docs/ROADMAP.md](docs/ROADMAP.md).
+- Venue administration (M6-A) is at `/admin/venues`, administrators only; see [ADR 0010](docs/adr/0010-venue-catalogue.md). Promote a local test account with `update public.profiles set role = 'admin' where username = '...';` in Supabase Studio.
 
 ## Local setup
-1. Install Docker Desktop, then `npm install`.
-2. `npm run db:start` (first run downloads images). It prints the API URL and anon/publishable key.
-3. Copy `.env.example` to `.env.local` and fill `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Never commit `.env.local`; never use a service-role key in `NEXT_PUBLIC_*`.
-4. `npm run dev`, open http://localhost:3000. Confirmation and reset emails appear in the local inbox at http://localhost:54324.
-5. `npm run db:test` runs the pgTAP RLS tests in `supabase/tests/`. `npm run db:reset` re-applies migrations.
+
+Local Supabase is the primary development environment and is deliberately separate from hosted Supabase. Never apply local migrations to hosted Supabase without explicit release approval.
+
+1. Install Docker Desktop (or Docker Engine), then `npm ci`.
+2. `npm run db:start` (first run downloads images). It prints the local API URL and anon/publishable key.
+3. Copy `.env.example` to `.env.local` and fill `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (plus `NEXT_PUBLIC_MAP_STYLE_URL` for live tiles). Never commit `.env.local`; never expose a service-role key in `NEXT_PUBLIC_*`.
+4. `npm run dev`, open http://localhost:3000. Confirmation and reset emails appear in the local Mailpit inbox at http://localhost:54324.
+5. `npm run db:test` runs the pgTAP database test suite in `supabase/tests/`. `npm run db:reset` re-applies migrations from scratch locally.
 
 Without `.env.local` the app still runs; the profile page shows a "not configured" notice and no routes are guarded.
 
 ## Checks
-`npm run lint && npm run typecheck && npm test && npm run build`, then `npx playwright test`. Map discovery has its own mocked-backend e2e suite: `npm run e2e:discovery` (own dev server on :3100; needs Playwright browsers installed).
-Fonts load via next/font/google at build time, so builds need internet access.
+
+- Application checks: `npm run lint && npm run typecheck && npm test && npm run build`
+- Database checks (requires local Supabase running): `npm run db:reset && npm run db:test`
+- General E2E: `npx playwright test`
+- Discovery E2E (mocked backend on `:3100`; no real database or map provider required): `npm run e2e:discovery`
+
+Fonts load via `next/font/google` at build time, so production builds need internet access.

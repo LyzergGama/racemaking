@@ -51,6 +51,15 @@ describe("rider panel", () => {
     expect(screen.getByText(/Pendaftaran belum dibuka/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Minta gabung" })).toBeNull();
   });
+  it("frozen open session (check-in opened): shows frozen notice, offers no request button, preserves member/pending controls", () => {
+    wrap(<JoinPanelView sessionId={S} sessionStatus="open" acceptsRequests={false} capacity={12} load={ready({ kind: "none" })} />);
+    expect(screen.getByText(/Check-in sudah dibuka/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Minta gabung" })).toBeNull();
+    cleanup();
+    wrap(<JoinPanelView sessionId={S} sessionStatus="open" acceptsRequests={false} capacity={12} load={ready({ kind: "member", requestId: rid(1) })} />);
+    expect(screen.getByRole("link", { name: "Lihat detail peserta" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Minta gabung" })).toBeNull();
+  });
   it("pending: shows MENUNGGU, a withdraw control that posts the request id, no request button, no private link", async () => {
     const u = userEvent.setup();
     view("open", ready({ kind: "pending", requestId: rid(1) }));

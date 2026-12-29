@@ -1,8 +1,8 @@
 import { parseDiscoveryResponse } from "./schema";
 import { rpcArgs } from "./request";
-import { DiscoveryError, type DiscoveryRequest, type DiscoveryFilters, type DiscoveryResult } from "./types";
+import { DiscoveryError, type DiscoveryFilters, type DiscoveryResult, type DiscoverySort, type NearbyDiscoveryRequest } from "./types";
 
-export type DiscoveryFetcher = (req: DiscoveryRequest, filters: DiscoveryFilters, signal: AbortSignal) => Promise<DiscoveryResult>;
+export type DiscoveryFetcher = (req: NearbyDiscoveryRequest, filters: DiscoveryFilters, sort: DiscoverySort, signal: AbortSignal) => Promise<DiscoveryResult>;
 
 type RpcResponse = { data: unknown; error: { code?: string; message?: string } | null; status?: number };
 /** The slice of the Supabase client used here. Typed loosely because the repo has no generated database types. */
@@ -18,11 +18,11 @@ export function classifyRpcError(error: { code?: string }, status: number | unde
 }
 
 export function createRpcFetcher(getClient: () => RpcClient): DiscoveryFetcher {
-  return async (req, filters, signal) => {
+  return async (req, filters, sort, signal) => {
     if (signal.aborted) throw new DiscoveryError("aborted");
     let res: RpcResponse;
     try {
-      res = await getClient().rpc("sessions_in_bounds", rpcArgs(req, filters)).abortSignal(signal);
+      res = await getClient().rpc("sessions_nearby", rpcArgs(req, filters, sort)).abortSignal(signal);
     } catch {
       throw new DiscoveryError(signal.aborted ? "aborted" : "network");
     }
