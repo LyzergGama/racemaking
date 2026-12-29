@@ -1,16 +1,14 @@
-import type { DiscoveryResult, PublicSession, Viewport } from "./types";
+import { DISCOVERY_RADIUS_M, type DiscoveryOrigin, type DiscoveryResult, type DiscoverySort, type PublicSession } from "./types";
 
-export const vp = (west: number, south: number, east: number, north: number, zoom: number): Viewport => ({ bbox: { west, south, east, north }, zoom });
-/** Jakarta area, zoom 12 (points tier). */
-export const JAKARTA_Z12 = vp(106.7, -6.3, 106.95, -6.1, 12);
-export const JAKARTA_Z12_MOVED = vp(107.4, -6.9, 107.7, -6.7, 12);
-export const WORLD_Z1 = vp(-200, -85, 200, 85, 1);
+export const origin = (lat = -6.2, lng = 106.82, acquiredAt = 1_700_000_000_000): DiscoveryOrigin => ({ lat, lng, acquiredAt });
+export const JAKARTA_ORIGIN = origin(-6.2, 106.82, 1_700_000_000_000);
+export const BANDUNG_ORIGIN = origin(-6.9175, 107.6191, 1_700_000_060_000);
 
 export const session = (over: Partial<PublicSession> = {}): PublicSession => ({
   id: "d0000002-0000-0000-0000-000000000000",
   category: "meet_up",
   vehicleKind: null,
-  status: "published",
+  status: "open",
   startsAt: "2026-12-10T03:00:00+00:00",
   endsAt: "2026-12-10T08:00:00+00:00",
   capacity: 20,
@@ -18,12 +16,23 @@ export const session = (over: Partial<PublicSession> = {}): PublicSession => ({
   venueName: null,
   lon: 106.825,
   lat: -6.225,
+  distanceM: 2800,
+  acceptsRequests: true,
   ...over,
 });
-export const pointsResult = (sessions: PublicSession[] = [session()], truncated = false): DiscoveryResult => ({ tier: "points", sessions, truncated, dropped: 0 });
-export const cellsResult = (counts: number[] = [3]): DiscoveryResult => ({ tier: "cells", cells: counts.map((count, i) => ({ lon: 106.17 + i, lat: -6.33, count })), truncated: false, dropped: 0 });
 
-/** A raw RPC feature exactly as sessions_in_bounds emits it for the points tier, plus fields it must never emit, to prove they are not passed on. */
+export const nearbyResult = (
+  sessions: PublicSession[] = [session()],
+  opts: { truncated?: boolean; sort?: DiscoverySort; dropped?: number } = {},
+): DiscoveryResult => ({
+  radiusM: DISCOVERY_RADIUS_M,
+  sort: opts.sort ?? "distance",
+  sessions,
+  truncated: opts.truncated ?? false,
+  dropped: opts.dropped ?? 0,
+});
+
+/** A raw RPC feature matching public.sessions_nearby, plus optional extra fields to prove allowlist stripping. */
 export const rawPoint = (props: Record<string, unknown> = {}, coords: unknown = [106.825, -6.225]) => ({
   type: "Feature",
   geometry: { type: "Point", coordinates: coords },
@@ -31,17 +40,28 @@ export const rawPoint = (props: Record<string, unknown> = {}, coords: unknown = 
     id: "d0000002-0000-0000-0000-000000000000",
     category: "meet_up",
     vehicle_kind: null,
-    status: "published",
+    status: "open",
     starts_at: "2026-12-10T03:00:00+00:00",
     ends_at: "2026-12-10T08:00:00+00:00",
     capacity: 20,
     venue_id: null,
     venue_name: null,
+    distance_m: 2800,
+    accepts_requests: true,
     ...props,
   },
 });
-export const rawCell = (count: unknown, coords: unknown = [106.171875, -6.328125]) => ({ type: "Feature", geometry: { type: "Point", coordinates: coords }, properties: { count } });
-export const rawCollection = (tier: string, features: unknown[], truncated = false) => ({ type: "FeatureCollection", tier, truncated, features });
+
+export const rawCollection = (
+  features: unknown[],
+  opts: { truncated?: boolean; sort?: string; radius_m?: unknown } = {},
+) => ({
+  type: "FeatureCollection",
+  radius_m: "radius_m" in opts ? opts.radius_m : DISCOVERY_RADIUS_M,
+  sort: opts.sort ?? "distance",
+  truncated: opts.truncated ?? false,
+  features,
+});
 
 /** Manual timers: nothing runs until the test fires it. */
 export function manualTimers() {

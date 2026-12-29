@@ -1,49 +1,60 @@
 import type { DiscoveryFetcher } from "./api";
-import { requestKey, toDiscoveryRequest } from "./request";
-import { DiscoveryError, filtersKey, NO_FILTERS, type DiscoveryErrorKind, type DiscoveryFilters, type DiscoveryResult, type Viewport } from "./types";
-import { zoomTier } from "@/lib/geo/viewport";
+import { requestKey, toNearbyRequest } from "./request";
+import {
+  DEFAULT_SORT,
+  DiscoveryError,
+  NO_FILTERS,
+  filtersKey,
+  type DiscoveryErrorKind,
+  type DiscoveryFilters,
+  type DiscoveryOrigin,
+  type DiscoveryResult,
+  type DiscoverySort,
+} from "./types";
 
 export type DiscoveryState = {
   status: "idle" | "loading" | "ready" | "error";
-  /** The last good result. It stays visible while a newer request loads or fails, so the map never blanks on a flaky connection. */
+  /** Last good result for the active origin. Cleared whenever the origin changes or clears so sessions outside the active 100 km radius are never shown. */
   result: DiscoveryResult | null;
   /** True while waiting to retry after a transient failure. */
   retrying: boolean;
   error: DiscoveryErrorKind | null;
 };
+
 export type Timers = { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
 const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 export type ControllerOptions = {
   fetcher: DiscoveryFetcher;
   filters?: DiscoveryFilters;
-  debounceMs?: number;
-  /** Delays before automatic retry 1, 2, ... of a transient failure. After the last one the state becomes "error" and only retry() or a new viewport tries again. */
+  sort?: DiscoverySort;
+  /** Delays before automatic retry 1, 2, ... of a transient failure. After the last one the state becomes "error". */
   retryDelaysMs?: readonly number[];
   timers?: Timers;
 };
 
-const emptyResult = (zoom: number): DiscoveryResult => (zoomTier(zoom) === "cells" ? { tier: "cells", cells: [], truncated: false, dropped: 0 } : { tier: "points", sessions: [], truncated: false, dropped: 0 });
-
 /**
- * Owns the request lifecycle for map discovery:
- *  - viewport changes are debounced; filter changes run on the next tick;
- *  - a new request aborts the previous one and a response that is no longer current is discarded even if the fetcher ignores the signal;
- *  - an unchanged (snapped viewport + filters) request is not repeated once it has succeeded;
- *  - transient failures are retried with backoff against the *latest* viewport and filters; a newer request cancels a pending retry.
+ * Owns the request lifecycle for fixed-100km nearby discovery (ADR 0018):
+ *  - Has NO viewport setter: map panning and zooming can never trigger discovery queries.
+ *  - Makes zero RPC calls while origin is null/invalid (fail closed).
+ *  - Clears prior results immediately when origin changes (Refresh Location) so out-of-radius sessions never linger.
+ *  - Aborts in-flight requests and discards stale responses on supersede.
+ *  - Deduplicates unchanged (origin + filters + sort) requests once succeeded or in flight.
+ *  - Retries transient (network/server) failures with backoff against the latest origin, filters, and sort.
  */
 export function createDiscoveryController(opts: ControllerOptions) {
   const timers = opts.timers ?? realTimers;
-  const debounceMs = opts.debounceMs ?? 300;
   const retryDelays = opts.retryDelaysMs ?? [800, 2400];
   let filters = opts.filters ?? NO_FILTERS;
-  let viewport: Viewport | null = null;
+  let sort: DiscoverySort = opts.sort ?? DEFAULT_SORT;
+  let origin: DiscoveryOrigin | null = null;
+  let originKey: string | null = null;
   let state: DiscoveryState = { status: "idle", result: null, retrying: false, error: null };
   let doneKey: string | null = null;
   let pendingKey: string | null = null;
   let seq = 0;
   let inflight: AbortController | null = null;
-  let debounceHandle: unknown = null;
+  let scheduleHandle: unknown = null;
   let retryHandle: unknown = null;
   let disposed = false;
   const listeners = new Set<(s: DiscoveryState) => void>();
@@ -53,9 +64,9 @@ export function createDiscoveryController(opts: ControllerOptions) {
     listeners.forEach((l) => l(state));
   };
   const cancelTimers = () => {
-    if (debounceHandle !== null) timers.clear(debounceHandle);
+    if (scheduleHandle !== null) timers.clear(scheduleHandle);
     if (retryHandle !== null) timers.clear(retryHandle);
-    debounceHandle = retryHandle = null;
+    scheduleHandle = retryHandle = null;
   };
   const abortInflight = () => {
     inflight?.abort();
@@ -63,31 +74,32 @@ export function createDiscoveryController(opts: ControllerOptions) {
   };
 
   async function execute(attempt: number, force: boolean) {
-    if (disposed || !viewport) return;
-    const req = toDiscoveryRequest(viewport);
-    const key = req ? requestKey(req, filters) : null;
-    if (!force && key !== null) {
-      if (state.status === "ready" && key === doneKey) return; // already showing this exact snapped viewport + filters
-      if (key === pendingKey && (inflight !== null || retryHandle !== null)) return; // the same request is already in flight or waiting to retry
+    if (disposed) return;
+    const req = toNearbyRequest(origin);
+    if (!req) {
+      abortInflight();
+      cancelTimers();
+      doneKey = null;
+      pendingKey = null;
+      set({ status: "idle", result: null, retrying: false, error: null });
+      return;
+    }
+    const key = requestKey(req, filters, sort);
+    if (!force) {
+      if (state.status === "ready" && key === doneKey) return;
+      if (key === pendingKey && (inflight !== null || retryHandle !== null)) return;
     }
     abortInflight();
     if (retryHandle !== null) timers.clear(retryHandle);
     retryHandle = null;
     const mySeq = ++seq;
-    if (!req || key === null) {
-      // Nothing of the viewport lies inside the Indonesia envelope: the answer is empty without asking the server.
-      doneKey = null;
-      pendingKey = null;
-      set({ status: "ready", result: emptyResult(viewport.zoom), retrying: false, error: null });
-      return;
-    }
     pendingKey = key;
     const ac = new AbortController();
     inflight = ac;
     set({ status: "loading", retrying: attempt > 0, error: null });
     try {
-      const result = await opts.fetcher(req, filters, ac.signal);
-      if (disposed || mySeq !== seq) return; // superseded while in flight
+      const result = await opts.fetcher(req, filters, sort, ac.signal);
+      if (disposed || mySeq !== seq) return;
       inflight = null;
       pendingKey = null;
       doneKey = key;
@@ -111,13 +123,13 @@ export function createDiscoveryController(opts: ControllerOptions) {
     }
   }
 
-  const schedule = (ms: number) => {
+  const schedule = () => {
     if (disposed) return;
-    if (debounceHandle !== null) timers.clear(debounceHandle);
-    debounceHandle = timers.set(() => {
-      debounceHandle = null;
+    if (scheduleHandle !== null) timers.clear(scheduleHandle);
+    scheduleHandle = timers.set(() => {
+      scheduleHandle = null;
       void execute(0, false);
-    }, ms);
+    }, 0);
   };
 
   return {
@@ -126,21 +138,45 @@ export function createDiscoveryController(opts: ControllerOptions) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    /** Called on every map move end. */
-    setViewport(v: Viewport) {
-      viewport = v;
-      schedule(debounceMs);
+    setOrigin(next: DiscoveryOrigin | null) {
+      if (disposed) return;
+      const req = toNearbyRequest(next);
+      if (!req) {
+        const hadSomething = originKey !== null || state.status !== "idle" || state.result !== null;
+        origin = null;
+        originKey = null;
+        doneKey = null;
+        pendingKey = null;
+        seq++;
+        cancelTimers();
+        abortInflight();
+        if (hadSomething) set({ status: "idle", result: null, retrying: false, error: null });
+        return;
+      }
+      if (req.key === originKey) return;
+      origin = next;
+      originKey = req.key;
+      doneKey = null;
+      pendingKey = null;
+      // Clear results from the previous origin immediately so out-of-radius sessions never appear under the new origin.
+      if (state.result !== null) set({ result: null, error: null });
+      schedule();
     },
     setFilters(next: DiscoveryFilters) {
-      if (filtersKey(next) === filtersKey(filters)) return;
+      if (disposed || filtersKey(next) === filtersKey(filters)) return;
       filters = next;
-      schedule(0);
+      if (originKey !== null) schedule();
     },
-    /** Manual retry after an error: runs now against the current viewport and filters. */
+    setSort(next: DiscoverySort) {
+      if (disposed || next === sort) return;
+      sort = next;
+      if (originKey !== null) schedule();
+    },
+    /** Manual retry after an error: runs immediately against the current origin, filters, and sort. Zero calls if origin is null. */
     retry() {
-      if (disposed) return;
-      if (debounceHandle !== null) timers.clear(debounceHandle);
-      debounceHandle = null;
+      if (disposed || originKey === null) return;
+      if (scheduleHandle !== null) timers.clear(scheduleHandle);
+      scheduleHandle = null;
       void execute(0, true);
     },
     dispose() {
@@ -152,4 +188,5 @@ export function createDiscoveryController(opts: ControllerOptions) {
     },
   };
 }
+
 export type DiscoveryController = ReturnType<typeof createDiscoveryController>;

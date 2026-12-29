@@ -1,4 +1,18 @@
-import { DiscoveryError, PUBLIC_STATUSES, SESSION_CATEGORIES, VEHICLE_KINDS, isCompeteCategory, type CellBucket, type DiscoveryResult, type PublicSession, type PublicStatus, type SessionCategory, type VehicleKind } from "./types";
+import {
+  DISCOVERY_RADIUS_M,
+  DISCOVERY_SORTS,
+  DiscoveryError,
+  PUBLIC_STATUSES,
+  SESSION_CATEGORIES,
+  VEHICLE_KINDS,
+  isCompeteCategory,
+  type DiscoveryResult,
+  type DiscoverySort,
+  type PublicSession,
+  type PublicStatus,
+  type SessionCategory,
+  type VehicleKind,
+} from "./types";
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -16,7 +30,10 @@ function position(feature: Rec): [number, number] | null {
   return [lon, lat];
 }
 
-/** Copies exactly the documented public fields and nothing else, so an unexpected extra property can never reach the UI. Returns null for a feature that must not be shown. */
+/**
+ * Copies exactly the documented public fields from sessions_nearby and nothing else, so unexpected or private fields never reach the UI.
+ * Defence in depth: refuses COMPETE sessions without a venue, non-public statuses, and distances outside [0, 100000].
+ */
 function toSession(feature: Rec): PublicSession | null {
   const pos = position(feature);
   const p = feature.properties;
@@ -31,7 +48,9 @@ function toSession(feature: Rec): PublicSession | null {
   const venueId = p.venue_id ?? null;
   const venueName = p.venue_name ?? null;
   if ((venueId !== null && !isStr(venueId)) || (venueName !== null && !isStr(venueName))) return null;
-  // Defence in depth: COMPETE sessions are only ever public at a verified venue. The database guarantees it; the client refuses to draw one that arrives without a venue.
+  if (!isNum(p.distance_m) || p.distance_m < 0 || p.distance_m > DISCOVERY_RADIUS_M) return null;
+  if (typeof p.accepts_requests !== "boolean") return null;
+  // Defence in depth: COMPETE sessions are only ever public at a verified venue.
   if (isCompeteCategory(p.category as SessionCategory) && venueId === null) return null;
   return {
     id: p.id,
@@ -45,26 +64,30 @@ function toSession(feature: Rec): PublicSession | null {
     venueName: venueName as string | null,
     lon: pos[0],
     lat: pos[1],
+    distanceM: Math.round(p.distance_m),
+    acceptsRequests: p.status === "open" && p.accepts_requests,
   };
 }
 
-function toCell(feature: Rec): CellBucket | null {
-  const pos = position(feature);
-  const p = feature.properties;
-  if (!pos || !isRec(p) || !isNum(p.count) || !Number.isInteger(p.count) || p.count < 1) return null;
-  return { lon: pos[0], lat: pos[1], count: p.count };
-}
-
-/** Validates a sessions_in_bounds response. Throws DiscoveryError("invalid_response") when the envelope is wrong; drops (and counts) individual features that are malformed or not allowed to be shown. */
+/**
+ * Validates a public.sessions_nearby response.
+ * Throws DiscoveryError("invalid_response") when the envelope is wrong (including unexpected radius_m);
+ * drops (and counts) individual features that are malformed or disallowed.
+ */
 export function parseDiscoveryResponse(raw: unknown): DiscoveryResult {
-  if (!isRec(raw) || raw.type !== "FeatureCollection" || !Array.isArray(raw.features) || typeof raw.truncated !== "boolean") throw new DiscoveryError("invalid_response");
-  if (raw.tier !== "points" && raw.tier !== "cells") throw new DiscoveryError("invalid_response");
+  if (!isRec(raw) || raw.type !== "FeatureCollection" || !Array.isArray(raw.features) || typeof raw.truncated !== "boolean") {
+    throw new DiscoveryError("invalid_response");
+  }
+  if (raw.radius_m !== DISCOVERY_RADIUS_M) throw new DiscoveryError("invalid_response");
+  if (!oneOf(DISCOVERY_SORTS, raw.sort)) throw new DiscoveryError("invalid_response");
   const features = raw.features.filter(isRec);
   const dropped = raw.features.length - features.length;
-  if (raw.tier === "points") {
-    const sessions = features.map(toSession).filter((s): s is PublicSession => s !== null);
-    return { tier: "points", sessions, truncated: raw.truncated, dropped: dropped + features.length - sessions.length };
-  }
-  const cells = features.map(toCell).filter((c): c is CellBucket => c !== null);
-  return { tier: "cells", cells, truncated: raw.truncated, dropped: dropped + features.length - cells.length };
+  const sessions = features.map(toSession).filter((s): s is PublicSession => s !== null);
+  return {
+    radiusM: DISCOVERY_RADIUS_M,
+    sort: raw.sort as DiscoverySort,
+    sessions,
+    truncated: raw.truncated,
+    dropped: dropped + features.length - sessions.length,
+  };
 }
