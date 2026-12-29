@@ -15,10 +15,18 @@ import { ExpiryGate } from "@/features/directions/ExpiryGate";
 import { getVenuePoint, serverNowMs } from "@/features/directions/queries";
 import { SessionLogistics } from "@/features/directions/SessionLogistics";
 import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
+import { groupOf } from "@/features/sessions/lifecycle";
 import { getSessionGeometry } from "@/features/sessions/queries";
 import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
 import { VenueGeometry } from "@/features/sessions/VenueGeometry";
 import { idSchema } from "@/features/sessions/schema";
+import { RaceTimingHud } from "@/features/timing/RaceTimingHud";
+import {
+  getRaceSessionConfig,
+  getSessionRaceResults,
+  listCompatibleVehicles,
+  listMyLaps,
+} from "@/features/timing/queries";
 import { resolveMapProvider } from "@/lib/map/provider";
 import { formatInZone } from "@/lib/time/zones";
 // Participant-private page: it renders the precise meeting point and the full route, so it must never be statically generated or cached.
@@ -34,15 +42,27 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
   if (!idSchema.safeParse(id).success) notFound();
   const t = await getTranslations("participation.joined");
   const r = await getTranslations("participation.rider");
+  const tm = await getTranslations("timing");
   const [{ session: s, failed }, mine] = await Promise.all([getJoinedSession(id), listMyJoinRequests()]);
   if (failed) throw new Error("joined session load failed");
   if (!s) {
     const state = deriveRiderState(mine.requests, id);
-    if (state.kind === "none") notFound(); // not a participant and never asked: indistinguishable from a missing session
+    const resultsCheck = state.kind === "none" ? { data: null, failed: false } : await getSessionRaceResults(id);
+    if (state.kind === "none" && !resultsCheck.data) notFound(); // not a participant and never asked: indistinguishable from a missing session
     return (
       <div className="mx-auto max-w-xl space-y-4 p-4 md:p-8">
         <EmptyState title={t("noAccess")} hint={t("noAccessHint")} />
-        <p className="flex flex-wrap items-center gap-2"><StatusPill>{r(`state.${state.kind}`)}</StatusPill><span className="text-xs text-ash">{r(`stateHint.${state.kind}`)}</span></p>
+        {state.kind !== "none" && (
+          <p className="flex flex-wrap items-center gap-2"><StatusPill>{r(`state.${state.kind}`)}</StatusPill><span className="text-xs text-ash">{r(`stateHint.${state.kind}`)}</span></p>
+        )}
+        {resultsCheck.data && (
+          <div className="space-y-2 border border-line bg-graphite p-4">
+            <p className="text-sm text-ash">{tm("results.postEndHint")}</p>
+            <Link href={`/sessions/results/${id}`} className="inline-flex min-h-11 items-center border border-acid bg-acid px-4 font-display text-lg tracking-wide text-obsidian">
+              {tm("results.openLink")}
+            </Link>
+          </div>
+        )}
         <Link href="/sessions/requests" className="inline-flex min-h-11 items-center text-signal underline">{t("toRequests")}</Link>
       </div>
     );
@@ -54,10 +74,14 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
   const serverNow = serverNowMs();
   const directionsLive = directionsVisible(s.status, s.endsAt, serverNow);
   const ended = hasEnded(s.endsAt, serverNow);
-  const [{ route }, { geometry }, venue] = await Promise.all([
+  const timingEligible = !ended && s.status === "in_progress" && groupOf(s.category) === "compete" && !!checkIn.data?.verified;
+  const [{ route }, { geometry }, venue, raceConfig, compatibleVehicles, mySessionLaps] = await Promise.all([
     directionsLive && s.hasRoute ? getJoinedRoute(id) : Promise.resolve({ route: null, failed: false }),
     s.venueId ? getSessionGeometry(id) : Promise.resolve({ geometry: null, failed: false }),
     directionsLive && !s.meetingPoint && s.venueId ? getVenuePoint(s.venueId) : Promise.resolve({ point: null, failed: false }),
+    timingEligible ? getRaceSessionConfig(id) : Promise.resolve({ data: null, failed: false }),
+    timingEligible ? listCompatibleVehicles(s.vehicleKind) : Promise.resolve([]),
+    timingEligible ? listMyLaps(id, 20) : Promise.resolve({ data: null, failed: false }),
   ]);
   const destination = directionsLive ? resolveDestination(s.meetingPoint, venue.point) : null;
   const vehicle = s.vehicleKind ? (await getTranslations("discovery"))(`vehicle.${s.vehicleKind}`) : (await getTranslations("sessions"))("vehicleAny");
@@ -77,6 +101,26 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
       {checkIn.failed && <p role="alert" className="border border-signal p-3 text-sm">{(await getTranslations("arrival"))("loadFailed")}</p>}
       {!ended && checkIn.data && (s.status !== "in_progress" || checkIn.data.verified) && (
         <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}><CheckInPanel sessionId={s.id} data={checkIn.data} /></ExpiryGate>
+      )}
+      {timingEligible && raceConfig.failed && (
+        <p role="alert" data-testid="race-config-error" className="border border-signal bg-graphite p-3 text-sm text-signal">
+          {tm("configLoadFailed")}
+        </p>
+      )}
+      {timingEligible && raceConfig.data && (
+        <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}>
+          {raceConfig.data.layout_kind === "closed_circuit" ? (
+            <RaceTimingHud
+              config={raceConfig.data}
+              vehicles={compatibleVehicles}
+              initialLaps={mySessionLaps.data ?? []}
+            />
+          ) : (
+            <p role="note" className="border border-line bg-graphite p-3 text-sm text-ash">
+              {tm("pointToPointNote")}
+            </p>
+          )}
+        </ExpiryGate>
       )}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("schedule")}</h2>
         <DataRow k={t("start")} v={formatInZone(s.startsAt, "WIB")} /><DataRow k={t("end")} v={formatInZone(s.endsAt, "WIB")} />

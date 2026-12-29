@@ -21,6 +21,8 @@ import { resolveDestination } from "@/features/directions/directionsUrl";
 import { getOrganizerRoute, getVenuePoint, serverNowMs } from "@/features/directions/queries";
 import { SessionLogistics } from "@/features/directions/SessionLogistics";
 import { canEditRoute, editScope, groupOf, publishBlockedByRoute, routePolicy } from "@/features/sessions/lifecycle";
+import { AnonymousResultsBoard } from "@/features/timing/AnonymousResultsBoard";
+import { getSessionRaceResults } from "@/features/timing/queries";
 import { resolveMapProvider } from "@/lib/map/provider";
 import { formatInZone, ZONE_CODES } from "@/lib/time/zones";
 // Owner-private page: precise coordinates are rendered here, so it must never be statically generated or cached.
@@ -41,6 +43,8 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   // Arrival verification and the explicit Start control (Phase 6 M4). Only before the session starts.
   const preStart = s.status === "published" || s.status === "open" || s.status === "full";
   const arrivals = preStart ? await getArrivalBoard(s.id) : { data: null, failed: false };
+  const resultsEligible = compete && (s.status === "in_progress" || s.status === "completed" || s.status === "cancelled" || s.status === "expired");
+  const raceResults = resultsEligible ? await getSessionRaceResults(s.id) : { data: null, failed: false };
   const routeBlocked = publishBlockedByRoute(s.category, !!routes?.linked);
   // Countdown and directions (Phase 6 M3). Private data is fetched only while directions can be shown: open/full/in_progress and before ends_at, by the server clock.
   const serverNow = serverNowMs();
@@ -69,6 +73,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
       {preStart && <AutoRefresh />}
       {arrivals.failed && <p role="alert" className="border border-signal p-3 text-sm">{(await getTranslations("arrival.board"))("loadFailed")}</p>}
       {arrivals.data && <ArrivalBoard sessionId={s.id} startsAt={s.starts_at} endsAt={s.ends_at} data={arrivals.data} />}
+      {raceResults.data && <AnonymousResultsBoard data={raceResults.data} showFullPageLink />}
       <OrganizerPanel sessionId={s.id} status={s.status} capacity={s.capacity} data={participation.data} failed={participation.failed}
         checkInOpen={!!arrivals.data?.opened} absentIds={arrivals.data ? absentOf(arrivals.data).map((p) => p.participant_id) : []} />
       {routes && policy !== "prohibited" && <RouteSection sessionId={s.id} policy={policy} canEdit={canEditRoute(s.category, s.status)} linked={routes.linked} available={routes.available} failed={routes.failed} />}

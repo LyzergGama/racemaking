@@ -53,6 +53,12 @@ export default async function SessionsPage({
         >
           {(await getTranslations("arrival.notifications"))("link", { n: unread })}
         </Link>
+        <Link
+          href="/sessions/laps"
+          className="ml-4 inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-ash underline"
+        >
+          {(await getTranslations("timing.history"))("link")}
+        </Link>
       </div>
       <div className="stripe" aria-hidden />
 

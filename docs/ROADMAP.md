@@ -273,7 +273,7 @@ Record: [ADR 0018](adr/0018-nearby-discovery.md).
 The 100 km radius is a discovery boundary, not permission to expose exact meeting points or full routes. Private location details remain protected by the existing authorization rules.
 
 ### Phase 8 — RACE session and lap timing
-**Status: PLANNED — M8-0 specification in review (M8-1–M8-5 not yet implemented)**
+**Status: IMPLEMENTED LOCALLY (M8-0 merged in PR #14; M8-1–M8-5 implemented & verified on `feat/phase8-race-timing`; physical mobile device field validation & hosted deployment remain open)**
 
 Record: [ADR 0019](adr/0019-race-timing-architecture.md).
 
@@ -313,12 +313,12 @@ RACE provides structured, server-validated closed-circuit lap timing at approved
 
 #### Milestone sequence
 
-- **M8-0 (IN REVIEW — Documentation only):** ADR 0019 (`docs/adr/0019-race-timing-architecture.md`), ROADMAP and README alignment, cross-references.
-- **M8-1 (PLANNED):** Standalone immutable `race_session_configs` snapshot on `-> in_progress` (`ON DELETE SET NULL` parent FKs + trigger allowance for account-deletion safety, `closed_at` on `completed`/`cancelled`/`expired`), participant access to snapshot geometry during `in_progress` (fixing `get_session_venue_geometry`), and explicit organizer `completeSession` (`in_progress -> completed`) control.
-- **M8-2 (PLANNED):** Timing schema (`race_runs`, `race_laps`, `race_lap_audit`), default-deny RLS, authoritative PostGIS crossing/validation RPCs, online-only `start_race_run`, immediate raw-coordinate discard, optional vehicle validation, 30-minute delayed lap upload window, anonymous post-end `get_session_race_results` (`is_me` only; organizer + `active`/`left` minus `removed`), idempotency, payload/burst caps, pgTAP (including account-deletion cascades) and concurrency tests.
-- **M8-3 (PLANNED):** Isolated `src/features/timing/` pure crossing engine, foreground `watchPosition` capture, optional `DeviceMotion` summary, Wake Lock wrapper, RTT server clock sync, IndexedDB offline lap retry queue with immediate post-ack purge, and unit tests.
-- **M8-4 (PLANNED):** Zero-touch dark OLED timing HUD, personal lap history screen (`no-store` headers extended as needed), dedicated post-end results-only anonymous GROUP session results UI with `web_unverified` badges, i18n copy, and component/a11y tests.
-- **M8-5 (PLANNED):** Playwright closed-circuit race E2E suite, Phase 1–7 regression, PostGIS load benchmark, security/RLS/diff review, and real-device mobile field validation checklist.
+- **M8-0 (DONE — merged in PR #14, `9e1e62f`):** ADR 0019 (`docs/adr/0019-race-timing-architecture.md`), ROADMAP and README alignment, cross-references.
+- **M8-1 (IMPLEMENTED — local branch `feat/phase8-race-timing`):** Standalone immutable `race_session_configs` snapshot on `-> in_progress` (`20261230000001_race_session_configs_and_geometry.sql`, `ON DELETE SET NULL` parent FKs + trigger allowance for account-deletion safety, `closed_at` on `completed`/`cancelled`/`expired`), participant access to snapshot geometry during `in_progress` (updating `get_session_venue_geometry` + adding `get_race_session_config`), and explicit organizer `completeSession` (`in_progress -> completed`) control.
+- **M8-2 (IMPLEMENTED & AUDIT-HARDENED — local branch `feat/phase8-race-timing`):** Timing schema (`20261230000002_race_timing_schema_and_validation.sql` + `20261230000003_race_timing_audit_hardening.sql`: `race_runs`, `race_laps`, `race_lap_audit`), default-deny RLS, authoritative PostGIS crossing/validation RPCs with bracketed lap evaluation, single precomputed 40 m geodesic corridor buffer, shift-invariant `trace_sha256` and non-overlapping valid-lap enforcement (`overlapping_lap`), bounded idempotent replay auditing, online-only `start_race_run`, immediate raw-coordinate discard, optional vehicle validation, 30-minute delayed lap upload window, anonymous post-end `get_session_race_results` (`closed_circuit` only; `is_me` only; organizer + `active` or post-start arrival-verified `left` participants minus `removed`), idempotency, payload/burst caps, pgTAP (1,443 total assertions across 28 files) and multi-connection concurrency race tests (`race_timing_race.sh`).
+- **M8-3 (IMPLEMENTED & AUDIT-HARDENED — local branch `feat/phase8-race-timing`):** Isolated `src/features/timing/` pure crossing engine with `Polygon | MultiPolygon` boundary parity, SQL-matched GPS clock divergence rejection, gap-preserving `capLapFixes`, foreground `watchPosition` capture, optional `DeviceMotion` summary, Wake Lock wrapper, RTT server clock sync, temporary IndexedDB offline lap retry queue with server-clock-calibrated purge and immediate post-ack/expiry deletion, and unit tests.
+- **M8-4 (IMPLEMENTED & AUDIT-HARDENED — local branch `feat/phase8-race-timing`):** Zero-touch dark OLED timing HUD (`RaceTimingHud`) with stationary 1.5 s hold-to-stop gesture, automatic foreground GPS termination on `>= 15 s` outside-venue exit, GPS-loss motion-lock recovery, post-end delayed sync banner (`OfflineLapSyncBanner` with server-clock calibration), personal lap history screen (`/sessions/laps`), dedicated post-end results-only anonymous GROUP session results screen (`/sessions/results/[id]`, `web_unverified` badges, `Cache-Control: private, no-store`), organizer board integration, Indonesian i18n copy (`messages/id.json`), and component tests.
+- **M8-5 (AUTOMATED VERIFICATION COMPLETE — local branch `feat/phase8-race-timing`; physical device field testing & independent re-audit remain open):** Real local Supabase/PostGIS full-stack integration suite (`npm run test:integration:local` — zero mocked RPCs, verifying real `MultiPolygon` parsing and `<= 2 ms` TS↔PostGIS parity on a 500-vertex circuit), mocked Playwright closed-circuit race E2E & WCAG 2A/2AA a11y suite (`npm run e2e:timing`), Phase 1–7 regression, 30-concurrent 200-pt PostGIS benchmark (`p95 = 900.9 ms` on 5-vertex / `914.1 ms` on 500-vertex circuit, 30/30 valid), GPS logging audit, and adversarial security/RLS hardening. Physical Android Chrome & iOS Safari real-device field testing has NOT been performed in this sandbox and remains required before production rollout.
 
 ### Phase 9 — Route sharing and importing
 **Status: PLANNED**
@@ -469,7 +469,7 @@ Deployment does not mean public-launch readiness.
 
 ### Location privacy
 - Resolve sparse-area location privacy decision Q3 in ADR 0009 (D7).
-- Audit production infrastructure (Supabase API gateway/Kong, PostgREST, PostgreSQL statement logging, reverse proxies, CDN/WAF, and APM) to confirm request bodies and SQL parameters carrying exact user GPS coordinates to `sessions_nearby` (ADR 0018) and planned Phase 8 timing RPCs such as `submit_lap_attempt` (ADR 0019) are never logged or retained.
+- Audit production infrastructure (Supabase API gateway/Kong, PostgREST, PostgreSQL `log_statement` and `log_min_duration_statement` slow-query parameter logging, reverse proxies, CDN/WAF, and APM) to confirm request bodies and SQL parameters carrying exact user GPS coordinates to `sessions_nearby` (ADR 0018) and Phase 8 timing RPCs such as `submit_lap_attempt` (ADR 0019) are never logged or retained.
 - Revalidate public and private location projections.
 - Ensure the 100 km discovery radius does not weaken precise-location protections.
 

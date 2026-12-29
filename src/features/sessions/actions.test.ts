@@ -36,7 +36,7 @@ class Redirect extends Error { constructor(public to: string) { super(to); } }
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Redirect(to); } }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { cancelSession, createSessionDraft, deleteDraft, publishSession, updateSession } from "./actions";
+import { cancelSession, completeSession, createSessionDraft, deleteDraft, publishSession, updateSession } from "./actions";
 
 const ID = "5b1c3c52-0a41-4c3e-9d52-1c1c1c1c1c1c";
 const TRACK = "7a1c3c52-0a41-4c3e-9d52-2c2c2c2c2c2c";
@@ -140,6 +140,18 @@ describe("publishSession / cancelSession", () => {
   it("treats a missing or foreign session as not found", async () => {
     row = null;
     expect(await cancelSession(empty, fd({ id: ID }))).toEqual({ error: "sessions.err.notFound" });
+  });
+  it("complete calls transition_session to 'completed' only for in_progress sessions", async () => {
+    row = { status: "in_progress" };
+    expect(await completeSession(empty, fd({ id: ID }))).toEqual({ ok: true });
+    expect(calls.find((c) => c.op === "rpc")).toMatchObject({ table: "transition_session", args: { p_id: ID, p_to: "completed" } });
+    for (const s of ["draft", "published", "open", "full", "completed", "cancelled", "expired"]) {
+      calls.length = 0; row = { status: s };
+      expect(await completeSession(empty, fd({ id: ID }))).toEqual({ error: "sessions.err.transition" });
+      expect(writes()).toHaveLength(0);
+    }
+    calls.length = 0; row = null;
+    expect(await completeSession(empty, fd({ id: ID }))).toEqual({ error: "sessions.err.notFound" });
   });
 });
 

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimiter } from "@/lib/rate-limit";
 import { mapDbError } from "./errors";
-import { canCancel, canPublish, editScope, isCategory, isStatus, type SessionStatus } from "./lifecycle";
+import { canCancel, canComplete, canPublish, editScope, isCategory, isStatus, type SessionStatus } from "./lifecycle";
 import { idSchema, parseCreateInput, parseEditInput } from "./schema";
 
 /**
@@ -24,7 +24,11 @@ async function requireUser() {
 }
 function revalidate(id?: string) {
   revalidatePath("/sessions");
-  if (id) { revalidatePath(`/sessions/${id}`); revalidatePath(`/sessions/${id}/edit`); }
+  if (id) {
+    revalidatePath(`/sessions/${id}`);
+    revalidatePath(`/sessions/${id}/edit`);
+    revalidatePath(`/sessions/joined/${id}`);
+  }
 }
 
 /** Creates a DRAFT. Status, organizer and public location are never sent: the column grants and triggers own them. Never publishes. */
@@ -58,7 +62,7 @@ export async function updateSession(_prev: SessionFormState, fd: FormData): Prom
   redirect(`/sessions/${id}`);
 }
 
-async function transition(fd: FormData, to: "published" | "cancelled", allowed: (s: SessionStatus) => boolean): Promise<SessionFormState> {
+async function transition(fd: FormData, to: "published" | "completed" | "cancelled", allowed: (s: SessionStatus) => boolean): Promise<SessionFormState> {
   const { supabase, user } = await requireUser();
   const id = str(fd, "id");
   if (!idSchema.safeParse(id).success) return { error: "sessions.err.notFound" };
@@ -75,6 +79,10 @@ async function transition(fd: FormData, to: "published" | "cancelled", allowed: 
 /** draft -> published. Never `open`: that belongs to the Phase 6 participation workflow. */
 export async function publishSession(_prev: SessionFormState, fd: FormData): Promise<SessionFormState> {
   return transition(fd, "published", canPublish);
+}
+/** in_progress -> completed. Organizer-only explicit completion control (Phase 8 M8-1). */
+export async function completeSession(_prev: SessionFormState, fd: FormData): Promise<SessionFormState> {
+  return transition(fd, "completed", canComplete);
 }
 export async function cancelSession(_prev: SessionFormState, fd: FormData): Promise<SessionFormState> {
   return transition(fd, "cancelled", canCancel);

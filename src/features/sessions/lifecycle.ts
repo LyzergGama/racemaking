@@ -16,6 +16,7 @@ export const isCategory = (v: unknown): v is SessionCategory => [...RIDE_CATEGOR
 export type EditScope = "full" | "wording" | "none";
 export const editScope = (s: SessionStatus): EditScope => (s === "draft" ? "full" : isTerminal(s) ? "none" : "wording");
 export const canPublish = (s: SessionStatus) => s === "draft"; // draft -> published only; `open` belongs to Phase 6
+export const canComplete = (s: SessionStatus) => s === "in_progress"; // in_progress -> completed (M8-1)
 export const canCancel = (s: SessionStatus) => !isTerminal(s);
 export const canDelete = (s: SessionStatus) => s === "draft"; // sessions_delete_own_draft
 
