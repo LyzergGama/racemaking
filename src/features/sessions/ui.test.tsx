@@ -7,7 +7,8 @@ import messages from "../../../messages/id.json";
 
 vi.mock("./actions", () => ({
   createSessionDraft: vi.fn(async () => ({})), updateSession: vi.fn(async () => ({})),
-  publishSession: vi.fn(async () => ({})), cancelSession: vi.fn(async () => ({})), deleteDraft: vi.fn(async () => ({})),
+  publishSession: vi.fn(async () => ({})), completeSession: vi.fn(async () => ({})),
+  cancelSession: vi.fn(async () => ({})), deleteDraft: vi.fn(async () => ({})),
 }));
 vi.mock("./MeetingPointPicker", () => ({ MeetingPointPicker: ({ label }: { label: string }) => <div data-testid="map-picker" aria-label={label} /> }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
@@ -139,13 +140,13 @@ describe("edit form follows lifecycle scope", () => {
 });
 
 describe("lifecycle actions", () => {
-  const labels = () => ["Publikasikan", "Ubah", "Batalkan sesi", "Hapus draf"].filter((l) => screen.queryByRole(l === "Ubah" ? "link" : "button", { name: l }));
+  const labels = () => ["Publikasikan", "Selesaikan sesi", "Ubah", "Batalkan sesi", "Hapus draf"].filter((l) => screen.queryByRole(l === "Ubah" ? "link" : "button", { name: l }));
   it.each<[SessionStatus, string[]]>([
     ["draft", ["Publikasikan", "Ubah", "Batalkan sesi", "Hapus draf"]],
     ["published", ["Ubah", "Batalkan sesi"]],
     ["open", ["Ubah", "Batalkan sesi"]],
     ["full", ["Ubah", "Batalkan sesi"]],
-    ["in_progress", ["Ubah", "Batalkan sesi"]],
+    ["in_progress", ["Selesaikan sesi", "Ubah", "Batalkan sesi"]],
     ["completed", []], ["cancelled", []], ["expired", []],
   ])("%s shows exactly %j", (status, expected) => {
     wrap(<LifecycleActions id="5b1c3c52-0a41-4c3e-9d52-1c1c1c1c1c1c" status={status} />);
@@ -162,5 +163,13 @@ describe("lifecycle actions", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await u.click(screen.getByRole("button", { name: "Batalkan sesi" }));
     expect(within(screen.getByRole("dialog")).getByText("Batalkan sesi ini?")).toBeTruthy();
+  });
+  it("complete action opens a confirmation dialog when in_progress", async () => {
+    const u = userEvent.setup();
+    wrap(<LifecycleActions id="5b1c3c52-0a41-4c3e-9d52-1c1c1c1c1c1c" status="in_progress" />);
+    await u.click(screen.getByRole("button", { name: "Selesaikan sesi" }));
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByText("Selesaikan sesi ini?")).toBeTruthy();
+    expect(within(dlg).getByRole("button", { name: "Ya, selesaikan sesi" })).toBeTruthy();
   });
 });

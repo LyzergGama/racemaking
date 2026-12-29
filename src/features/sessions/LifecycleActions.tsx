@@ -4,8 +4,8 @@ import { useActionState, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/cn";
-import { cancelSession, deleteDraft, publishSession, type SessionFormState } from "./actions";
-import { canCancel, canDelete, canPublish, editScope, type SessionStatus } from "./lifecycle";
+import { cancelSession, completeSession, deleteDraft, publishSession, type SessionFormState } from "./actions";
+import { canCancel, canComplete, canDelete, canPublish, editScope, type SessionStatus } from "./lifecycle";
 const btn = "inline-flex min-h-11 items-center justify-center border px-4 font-display text-lg tracking-wide disabled:opacity-40";
 
 function Confirm({ id, trigger, triggerClass, title, body, confirm, action }: {
@@ -37,11 +37,12 @@ function Confirm({ id, trigger, triggerClass, title, body, confirm, action }: {
 export function LifecycleActions({ id, status, routeBlocked = false }: { id: string; status: SessionStatus; routeBlocked?: boolean }) {
   const t = useTranslations("sessions.act");
   const scope = editScope(status);
-  if (!canPublish(status) && !canCancel(status) && scope === "none" && !canDelete(status)) return null;
+  if (!canPublish(status) && !canComplete(status) && !canCancel(status) && scope === "none" && !canDelete(status)) return null;
   return (
     <div className="flex flex-wrap gap-2">
       {canPublish(status) && routeBlocked && <button type="button" disabled aria-describedby="route-block-hint" className={cn(btn, "border-signal bg-signal text-obsidian")}>{t("publish")}</button>}
       {canPublish(status) && !routeBlocked && <Confirm id={id} action={publishSession} trigger={t("publish")} triggerClass="border-signal bg-signal text-obsidian" title={t("publishTitle")} body={t("publishBody")} confirm={t("publishConfirm")} />}
+      {canComplete(status) && <Confirm id={id} action={completeSession} trigger={t("complete")} triggerClass="border-acid bg-acid text-obsidian" title={t("completeTitle")} body={t("completeBody")} confirm={t("completeConfirm")} />}
       {scope !== "none" && <Link href={`/sessions/${id}/edit`} className={cn(btn, "border-line text-bone")}>{t("edit")}</Link>}
       {canCancel(status) && <Confirm id={id} action={cancelSession} trigger={t("cancel")} triggerClass="border-signal text-signal" title={t("cancelTitle")} body={t("cancelBody")} confirm={t("cancelConfirm")} />}
       {canDelete(status) && <Confirm id={id} action={deleteDraft} trigger={t("delete")} triggerClass="border-line text-ash" title={t("deleteTitle")} body={t("deleteBody")} confirm={t("deleteConfirm")} />}

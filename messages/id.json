@@ -210,6 +210,7 @@
     },
     "act": {
       "publish": "Publikasikan",
+      "complete": "Selesaikan sesi",
       "edit": "Ubah",
       "cancel": "Batalkan sesi",
       "delete": "Hapus draf",
@@ -218,6 +219,9 @@
       "publishTitle": "Publikasikan sesi?",
       "publishBody": "Sesi akan terlihat di peta publik dengan lokasi kasar. Setelah dipublikasikan, jadwal, kapasitas, dan lokasi tidak bisa diubah lagi.",
       "publishConfirm": "Ya, publikasikan",
+      "completeTitle": "Selesaikan sesi ini?",
+      "completeBody": "Sesi akan ditandai selesai secara permanen. Pencatatan lap baru setelah waktu ini ditutup, sementara lap yang sudah tercatat sebelum penutupan tetap dapat disinkronkan selama 30 menit.",
+      "completeConfirm": "Ya, selesaikan sesi",
       "cancelTitle": "Batalkan sesi ini?",
       "cancelBody": "Sesi akan ditandai dibatalkan dan tidak bisa diaktifkan lagi. Tindakan ini tidak bisa diurungkan.",
       "cancelConfirm": "Ya, batalkan sesi",
@@ -225,6 +229,7 @@
       "deleteBody": "Draf akan dihapus permanen. Hanya draf yang bisa dihapus.",
       "deleteConfirm": "Ya, hapus draf",
       "published": "Sesi dipublikasikan.",
+      "completed": "Sesi diselesaikan.",
       "cancelled": "Sesi dibatalkan."
     },
     "err": {
