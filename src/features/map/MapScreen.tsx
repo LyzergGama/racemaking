@@ -5,7 +5,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { LocateFixed, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { useAppShellState, type MapCamera, type SheetSnap } from "@/components/AppShellState";
 import { Button, PlaceholderTag, TechLabel } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { backendConfigured } from "@/lib/env";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import { DiscoveryBoundaryOverlay } from "./DiscoveryBoundaryOverlay";
@@ -17,8 +19,6 @@ import { geodesicCircleBounds } from "./discovery/circle";
 import type { MapStatus } from "./discovery/mapStatus";
 import { groupIntoSpots } from "./discovery/spots";
 import {
-  DEFAULT_SORT,
-  NO_FILTERS,
   activeFilterCount,
   type DiscoveryFilters as Filters,
   type DiscoveryOrigin,
@@ -54,15 +54,19 @@ function frameBoundary(map: MapLibreMap, origin: DiscoveryOrigin, duration: numb
 export function MapScreen({ provider }: { provider: MapProviderConfig | null }) {
   const t = useTranslations();
   const filtersId = useId();
+  const shellStore = useAppShellState();
+  const [initialMapMemory] = useState(() => shellStore.getMapMemory());
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
   const [mapAttempt, setMapAttempt] = useState(0);
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [sort, setSort] = useState<DiscoverySort>(DEFAULT_SORT);
+  const [filters, setFilters] = useState<Filters>(initialMapMemory.filters);
+  const [sort, setSort] = useState<DiscoverySort>(initialMapMemory.sort);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(null);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
-  const framedOriginRef = useRef<number | null>(null);
+  const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(initialMapMemory.selectedSpotKey);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialMapMemory.selectedSessionId);
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>(initialMapMemory.sheetSnap);
+  const framedOriginRef = useRef<number | null>(initialMapMemory.framedOriginAt);
+  const hasRestoredCameraRef = useRef<boolean>(initialMapMemory.camera !== null);
 
   // Discovery is strictly anchored to one-shot device GPS and NEVER attaches to map moveend/pan/zoom events (ADR 0018).
   const { originState, origin, state, refreshLocation, retryLocation, retryDiscovery } = useNearbyDiscovery(
@@ -78,87 +82,160 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   );
   const venueGeometry = useVenueGeometry(selectedVenueSession?.id ?? null, backendConfigured);
 
-  // Frame the fixed 100 km circle ONCE per newly acquired GPS origin (never on user pan/zoom).
+  // Close filter popover with Escape key for responsive mobile/desktop ergonomics.
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFiltersOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filtersOpen]);
+
+  // Frame the fixed 100 km circle ONCE per newly acquired GPS origin (never on user pan/zoom or camera restoration).
   useEffect(() => {
     if (!map || !origin) return;
-    if (framedOriginRef.current === origin.acquiredAt) return;
+    if (framedOriginRef.current === origin.acquiredAt) {
+      // Returning from another tab with a saved camera: keep the user's exact viewport untouched.
+      if (hasRestoredCameraRef.current) return;
+    }
     framedOriginRef.current = origin.acquiredAt;
+    hasRestoredCameraRef.current = false;
+    shellStore.patchMapMemory({ framedOriginAt: origin.acquiredAt });
     frameBoundary(map, origin, 500);
-  }, [map, origin]);
+  }, [map, origin, shellStore]);
+
+  const handleCameraChange = useCallback(
+    (camera: MapCamera) => {
+      shellStore.patchMapMemory({ camera });
+    },
+    [shellStore],
+  );
+
+  const handleSheetSnapChange = useCallback(
+    (next: SheetSnap) => {
+      setSheetSnap(next);
+      shellStore.patchMapMemory({ sheetSnap: next });
+    },
+    [shellStore],
+  );
 
   const onReady = useCallback((m: MapLibreMap) => {
     setMap(m);
     return () => {
       setMap(null);
-      framedOriginRef.current = null;
     };
   }, []);
 
-  const clearSelection = () => {
+  const clearSelection = useCallback(() => {
     setSelectedSpotKey(null);
     setSelectedSessionId(null);
-  };
+    shellStore.patchMapMemory({ selectedSpotKey: null, selectedSessionId: null });
+  }, [shellStore]);
 
-  const back = () => {
+  const back = useCallback(() => {
     const spot = spots.find((s) => s.key === selectedSpotKey);
-    if (selectedSessionId && spot && spot.sessions.length > 1) setSelectedSessionId(null);
-    else clearSelection();
-  };
+    if (selectedSessionId && spot && spot.sessions.length > 1) {
+      setSelectedSessionId(null);
+      shellStore.patchMapMemory({ selectedSessionId: null });
+    } else {
+      clearSelection();
+    }
+  }, [spots, selectedSpotKey, selectedSessionId, shellStore, clearSelection]);
 
   const onSelectSpot = useCallback(
     (key: string) => {
       const spot = spots.find((s) => s.key === key);
+      const nextSessionId = spot && spot.sessions.length === 1 ? spot.sessions[0].id : null;
       setSelectedSpotKey(key);
-      setSelectedSessionId(spot && spot.sessions.length === 1 ? spot.sessions[0].id : null);
+      setSelectedSessionId(nextSessionId);
+      shellStore.patchMapMemory({ selectedSpotKey: key, selectedSessionId: nextSessionId });
+      setSheetSnap((cur) => {
+        const next = cur === "peek" ? "half" : cur;
+        shellStore.patchMapMemory({ sheetSnap: next });
+        return next;
+      });
     },
-    [spots],
+    [spots, shellStore],
   );
 
-  const onSelectSession = (s: PublicSession) => {
-    const spot = spots.find((p) => p.sessions.some((x) => x.id === s.id));
-    setSelectedSpotKey(spot?.key ?? null);
-    setSelectedSessionId(s.id);
-    map?.easeTo({ center: [s.lon, s.lat], duration: 400 });
-  };
+  const onSelectSession = useCallback(
+    (s: PublicSession) => {
+      const spot = spots.find((p) => p.sessions.some((x) => x.id === s.id));
+      const nextSpotKey = spot?.key ?? null;
+      setSelectedSpotKey(nextSpotKey);
+      setSelectedSessionId(s.id);
+      shellStore.patchMapMemory({ selectedSpotKey: nextSpotKey, selectedSessionId: s.id });
+      setSheetSnap((cur) => {
+        const next = cur === "peek" ? "half" : cur;
+        shellStore.patchMapMemory({ sheetSnap: next });
+        return next;
+      });
+      map?.easeTo({ center: [s.lon, s.lat], duration: 400 });
+    },
+    [spots, map, shellStore],
+  );
 
-  const changeFilters = (next: Filters) => {
-    setFilters(next);
-    clearSelection();
-  };
+  const changeFilters = useCallback(
+    (next: Filters) => {
+      setFilters(next);
+      shellStore.patchMapMemory({ filters: next });
+      clearSelection();
+    },
+    [shellStore, clearSelection],
+  );
 
-  const changeSort = (next: DiscoverySort) => {
-    setSort(next);
-    clearSelection();
-  };
+  const changeSort = useCallback(
+    (next: DiscoverySort) => {
+      setSort(next);
+      shellStore.patchMapMemory({ sort: next });
+      clearSelection();
+    },
+    [shellStore, clearSelection],
+  );
 
   /** Camera-only Re-center: moves camera back to the active origin and 100 km boundary. Zero GPS calls, zero RPC calls. */
-  const onRecenter = () => {
+  const onRecenter = useCallback(() => {
     if (!map || !origin) return;
     frameBoundary(map, origin, 450);
-  };
+  }, [map, origin]);
 
   /** Refresh Location: obtains fresh one-shot foreground GPS and establishes a new 100 km discovery boundary. */
-  const onRefreshLocation = () => {
+  const onRefreshLocation = useCallback(() => {
     clearSelection();
+    hasRestoredCameraRef.current = false;
     refreshLocation();
-  };
+  }, [clearSelection, refreshLocation]);
 
-  const retryMap = () => {
+  const retryMap = useCallback(() => {
     framedOriginRef.current = null;
+    hasRestoredCameraRef.current = false;
     setMapStatus("loading");
     setMap(null);
     setMapAttempt((n) => n + 1);
-  };
+  }, []);
 
   const nFilters = activeFilterCount(filters);
   const locating = originState.status === "locating";
+  // Ensure location-required retry CTA is immediately readable on phones without dragging.
+  const effectiveSheetSnap: SheetSnap =
+    originState.status === "error" && sheetSnap === "peek" ? "half" : sheetSnap;
 
   return (
     <div
-      className="relative h-full min-h-[480px] bg-obsidian [--map-bottom-inset:13rem] md:[--map-bottom-inset:0px] md:[--map-right-inset:20rem]"
+      className="relative h-full min-h-[480px] overflow-hidden bg-obsidian [--map-bottom-inset:12rem] md:[--map-bottom-inset:0px] md:[--map-right-inset:20rem]"
       style={provider ? undefined : grid}
     >
-      {provider ? <MapCanvas key={mapAttempt} provider={provider} onReady={onReady} onStatus={setMapStatus} /> : null}
+      {provider ? (
+        <MapCanvas
+          key={mapAttempt}
+          provider={provider}
+          initialCamera={initialMapMemory.camera}
+          onCameraChange={handleCameraChange}
+          onReady={onReady}
+          onStatus={setMapStatus}
+        />
+      ) : null}
       {provider && backendConfigured && <DiscoveryBoundaryOverlay map={map} origin={origin} />}
       {provider && backendConfigured && (
         <DiscoveryMarkersLayer
@@ -170,9 +247,9 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         />
       )}
 
-      <div className="pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-col items-start gap-2 md:right-auto md:max-w-[calc(100%-24rem)]">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-          <span className="inline-flex min-h-11 items-center border border-signal/60 bg-graphite px-3 font-mono text-[11px] uppercase tracking-widest text-bone">
+      <div className="pt-safe pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-col items-start gap-2 md:right-auto md:max-w-[calc(100%-24rem)]">
+        <div className="no-scrollbar pointer-events-auto flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pr-2 sm:flex-wrap sm:gap-2 sm:pr-0">
+          <span className="inline-flex min-h-11 shrink-0 items-center border border-signal/70 bg-graphite/95 px-2.5 font-mono text-[11px] uppercase tracking-widest text-bone shadow-lg backdrop-blur-md sm:px-3">
             {t("map.radiusBadge")}
           </span>
           <button
@@ -181,7 +258,10 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             aria-controls={filtersId}
             disabled={!backendConfigured}
             onClick={() => setFiltersOpen((o) => !o)}
-            className="inline-flex min-h-11 items-center gap-2 border border-line bg-graphite px-3 text-sm text-bone hover:border-ash disabled:opacity-40"
+            className={cn(
+              "rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border bg-graphite/95 px-2.5 text-sm text-bone shadow-lg backdrop-blur-md hover:border-ash disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3",
+              filtersOpen || nFilters > 0 ? "border-signal text-signal" : "border-line",
+            )}
           >
             <SlidersHorizontal size={16} aria-hidden />
             <span>
@@ -193,7 +273,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             type="button"
             disabled={!map || !origin}
             onClick={onRecenter}
-            className="inline-flex min-h-11 items-center gap-2 border border-line bg-graphite px-3 text-sm text-bone hover:border-ash disabled:opacity-40"
+            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border border-line bg-graphite/95 px-2.5 text-sm text-bone shadow-lg backdrop-blur-md hover:border-ash disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3"
           >
             <LocateFixed size={16} aria-hidden />
             <span>{t("map.recenter")}</span>
@@ -202,7 +282,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             type="button"
             disabled={!backendConfigured || locating}
             onClick={onRefreshLocation}
-            className="inline-flex min-h-11 items-center gap-2 border border-line bg-graphite px-3 text-sm text-bone hover:border-ash disabled:opacity-40"
+            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border border-line bg-graphite/95 px-2.5 text-sm text-bone shadow-lg backdrop-blur-md hover:border-ash disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3"
           >
             <RefreshCw size={16} aria-hidden className={locating ? "animate-spin" : undefined} />
             <span>{locating ? t("map.refreshingLocation") : t("map.refreshLocation")}</span>
@@ -210,7 +290,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         </div>
 
         {backendConfigured && filtersOpen && (
-          <div className="pointer-events-auto w-full max-w-sm">
+          <div className="rm-dropdown-in pointer-events-auto w-full max-w-sm shadow-2xl">
             <DiscoveryFilters id={filtersId} filters={filters} onChange={changeFilters} sort={sort} onSortChange={changeSort} />
           </div>
         )}
@@ -223,7 +303,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             </>
           )}
           {provider && !filtersOpen && mapStatus === "degraded" && (
-            <p role="status" className="border border-line bg-graphite px-2 py-1 text-xs text-ash">
+            <p role="status" className="border border-line bg-graphite/95 px-2.5 py-1 text-xs text-ash backdrop-blur-md">
               {t("map.degraded")}
             </p>
           )}
@@ -233,7 +313,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
       {provider && mapStatus === "failed" && (
         <div
           role="alert"
-          className="absolute inset-x-6 top-1/3 z-20 mx-auto max-w-sm border border-signal bg-graphite p-4 text-center md:mr-[22rem]"
+          className="rm-sheet-enter absolute inset-x-6 top-1/3 z-20 mx-auto max-w-sm border border-signal bg-graphite/95 p-4 text-center shadow-2xl backdrop-blur-md md:mr-[22rem]"
         >
           <p className="font-display text-2xl">{t("map.failed")}</p>
           <p className="mt-1 text-sm text-ash">{t("map.failedHint")}</p>
@@ -258,6 +338,8 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         onBack={back}
         onRetryDiscovery={retryDiscovery}
         onRetryLocation={retryLocation}
+        sheetSnap={effectiveSheetSnap}
+        onSheetSnapChange={handleSheetSnapChange}
       />
     </div>
   );

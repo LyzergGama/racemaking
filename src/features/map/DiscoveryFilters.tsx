@@ -15,7 +15,8 @@ import {
   type VehicleKind,
 } from "./discovery/types";
 
-const selectCls = "mt-1 min-h-11 w-full border border-line bg-graphite px-3 text-sm";
+const selectCls =
+  "mt-1 min-h-11 w-full border border-line bg-obsidian px-3 text-sm text-bone transition-colors focus:border-signal focus:outline-none";
 
 export function DiscoveryFilters({
   id,
@@ -32,7 +33,7 @@ export function DiscoveryFilters({
 }) {
   const t = useTranslations("discovery");
   return (
-    <div id={id} role="group" aria-label={t("filtersTitle")} className="space-y-3 border border-line bg-graphite p-3">
+    <div id={id} role="group" aria-label={t("filtersTitle")} className="space-y-3 border border-line bg-graphite/98 p-3.5 backdrop-blur-md">
       <div>
         <label htmlFor={`${id}-category`} className="block">
           <TechLabel>{t("fCategory")}</TechLabel>
@@ -100,7 +101,7 @@ export function DiscoveryFilters({
       )}
       <button
         type="button"
-        className="min-h-11 border border-line px-3 font-mono text-xs uppercase tracking-widest text-ash disabled:opacity-40"
+        className="rm-press min-h-11 cursor-pointer border border-line bg-obsidian px-3 font-mono text-xs uppercase tracking-widest text-ash hover:border-signal hover:text-bone disabled:cursor-not-allowed disabled:opacity-40"
         disabled={activeFilterCount(filters) === 0}
         onClick={() => onChange({ category: null, vehicleKind: null, within: null })}
       >

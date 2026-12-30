@@ -302,8 +302,98 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, row ? [row] : []);
   }
 
-  if (url.pathname === "/rest/v1/rpc/list_my_join_requests") {
+  if (url.pathname === "/rest/v1/rpc/list_my_join_requests" || url.pathname === "/rest/v1/rpc/list_my_notifications") {
     return sendJson(res, 200, []);
+  }
+  if (url.pathname === "/rest/v1/rpc/sessions_nearby") {
+    return sendJson(res, 200, {
+      type: "FeatureCollection",
+      truncated: false,
+      radius_m: 100000,
+      sort: "distance",
+      features: [
+        {
+          type: "Feature",
+          id: SESSION_ORGANIZER_COMPETE,
+          geometry: { type: "Point", coordinates: [106.855, -6.53] },
+          properties: {
+            id: SESSION_ORGANIZER_COMPETE,
+            category: "track_day",
+            status: "open",
+            starts_at: "2099-01-01T01:00:00.000Z",
+            ends_at: "2099-01-01T05:00:00.000Z",
+            capacity: 20,
+            vehicle_kind: "car",
+            venue_id: VENUE_SENTUL_ID,
+            venue_name: "Sirkuit Internasional Sentul",
+            distance_m: 4200,
+            accepts_requests: true,
+          },
+        },
+        {
+          type: "Feature",
+          id: SESSION_PARTICIPANT_RIDE,
+          geometry: { type: "Point", coordinates: [106.86, -6.54] },
+          properties: {
+            id: SESSION_PARTICIPANT_RIDE,
+            category: "convoy",
+            status: "open",
+            starts_at: "2099-01-02T01:00:00.000Z",
+            ends_at: "2099-01-02T05:00:00.000Z",
+            capacity: 15,
+            vehicle_kind: "motorcycle",
+            venue_id: null,
+            venue_name: null,
+            distance_m: 12400,
+            accepts_requests: true,
+          },
+        },
+      ],
+    });
+  }
+  if (url.pathname === "/rest/v1/sessions") {
+    const token = bearerToken(req);
+    if (token === "organizer-token") {
+      const extra = Array.from({ length: 8 }, (_, idx) => ({
+        id: `eeee5555-5555-4555-8555-55555555550${idx}`,
+        title: `Morning Run Sentul #${idx + 1}`,
+        category: idx % 2 === 0 ? "convoy" : "meet_up",
+        status: "open",
+        starts_at: `2099-01-0${(idx % 8) + 2}T01:00:00.000Z`,
+        ends_at: `2099-01-0${(idx % 8) + 2}T05:00:00.000Z`,
+        capacity: 12,
+        area_label: "Bogor",
+        approved_venues: null,
+      }));
+      return sendJson(res, 200, [
+        {
+          id: SESSION_ORGANIZER_COMPETE,
+          title: "Sentul Track Day E2E",
+          category: "track_day",
+          status: "open",
+          starts_at: "2099-01-01T01:00:00.000Z",
+          ends_at: "2099-01-01T05:00:00.000Z",
+          capacity: 20,
+          area_label: null,
+          approved_venues: { name: "Sirkuit Internasional Sentul", province: "Jawa Barat" },
+        },
+        ...extra,
+      ]);
+    }
+    return sendJson(res, 200, []);
+  }
+  if (url.pathname === "/rest/v1/profiles") {
+    const accept = String(req.headers.accept || "");
+    const row = {
+      username: "org_e2e",
+      alias: "Organizer E2E",
+      region_code: "ID-JB",
+      verification_level: "unverified",
+    };
+    if (accept.includes("application/vnd.pgrst.object+json")) {
+      return sendJson(res, 200, row);
+    }
+    return sendJson(res, 200, [row]);
   }
   if (
     url.pathname === "/rest/v1/rpc/get_my_checkin" ||

@@ -250,3 +250,39 @@ test("a map style that fails to load shows the failure notice and retry reloads 
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: /Kumpul bareng, 8,1 km/ })).toBeVisible();
 });
+
+test("switching tabs away from /map and returning preserves camera zoom without extra GPS calls", async ({ page }) => {
+  await stubStyle(page);
+  await stubGeolocation(page, { ok: true, lat: -6.2, lng: 106.82 });
+  await mockRpc(page, () => collection([point(ID1, { distance_m: 4200 })]));
+
+  await page.goto("/map");
+  await expect(page.getByText("4,2 km")).toBeVisible({ timeout: 20_000 });
+  const mapBox = page.locator("[data-map-zoom]");
+  await expect(mapBox).toBeVisible();
+  const initialZoom = Number(await mapBox.getAttribute("data-map-zoom"));
+
+  // Zoom in 3 times and wait for camera moveend to persist into in-memory AppShellState
+  for (let i = 0; i < 3; i++) {
+    await page.locator(".maplibregl-ctrl-zoom-in").click();
+    await page.waitForTimeout(350);
+  }
+  await expect.poll(async () => Number(await mapBox.getAttribute("data-map-zoom"))).toBeGreaterThan(initialZoom + 1.5);
+  const zoomedIn = Number(await mapBox.getAttribute("data-map-zoom"));
+
+  // Switch to /navigate via persistent sidebar nav, then return to /map
+  await page.getByRole("navigation", { name: "Navigasi utama" }).locator('a[href="/navigate"]').click();
+  await expect(page).toHaveURL(/\/navigate$/);
+
+  await page.getByRole("navigation", { name: "Navigasi utama" }).locator('a[href="/map"]').click();
+  await expect(page).toHaveURL(/\/map$/);
+  await expect(page.getByText("4,2 km")).toBeVisible({ timeout: 20_000 });
+
+  // Restored zoom stays close to zoomedIn rather than resetting back to initialZoom
+  await expect
+    .poll(async () => Number(await page.locator("[data-map-zoom]").getAttribute("data-map-zoom")))
+    .toBeGreaterThan(zoomedIn - 0.5);
+
+  // Returning to /map reused the in-memory GPS origin without invoking getCurrentPosition again
+  expect((await geoCounts(page)).getCurrent).toBe(1);
+});

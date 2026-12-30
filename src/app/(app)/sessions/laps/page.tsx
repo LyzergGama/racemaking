@@ -18,7 +18,7 @@ export default async function MyLapsPage() {
     <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
       <Link
         href="/sessions"
-        className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"
+        className="rm-press inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash hover:text-bone"
       >
         <ArrowLeft size={16} aria-hidden />
         {t("history.back")}

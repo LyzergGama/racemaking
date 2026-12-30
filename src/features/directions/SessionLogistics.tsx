@@ -60,7 +60,7 @@ export function SessionLogistics({ sessionId, status, startsAt, endsAt, serverNo
                 {navHref && (
                   <Link
                     href={navHref}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 border border-signal bg-signal px-5 font-display text-lg tracking-wider text-obsidian hover:bg-signal/90"
+                    className="rm-press inline-flex min-h-11 items-center justify-center gap-2 border border-signal bg-signal px-5 font-display text-lg tracking-wider text-obsidian hover:bg-signal/90"
                   >
                     <Navigation size={18} aria-hidden />
                     <span>{t("navigateWithRacemaking")}</span>
@@ -70,7 +70,7 @@ export function SessionLogistics({ sessionId, status, startsAt, endsAt, serverNo
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center justify-center gap-2 border border-line bg-graphite px-4 font-display text-lg tracking-wide text-bone hover:border-signal"
+                  className="rm-press inline-flex min-h-11 items-center justify-center gap-2 border border-line bg-graphite px-4 font-display text-lg tracking-wide text-bone hover:border-signal"
                 >
                   <ExternalLink size={16} aria-hidden />
                   <span>{t("open")}</span>

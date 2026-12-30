@@ -9,8 +9,10 @@ import { listMySessions, LIST_LIMIT } from "@/features/sessions/queries";
 import { FILTERS, filterOf, isFilter } from "@/features/sessions/lifecycle";
 
 export const dynamic = "force-dynamic";
-const pill = "inline-flex min-h-11 items-center border px-3 font-mono text-[11px] uppercase tracking-widest";
-const tabCls = "inline-flex min-h-11 items-center border-b-2 px-4 font-display text-xl tracking-wide";
+const pill =
+  "rm-press inline-flex min-h-11 shrink-0 items-center border px-3 font-mono text-[11px] uppercase tracking-widest tabular-nums";
+const tabCls =
+  "rm-press inline-flex min-h-11 shrink-0 items-center border-b-2 px-4 font-display text-xl tracking-wide";
 
 export default async function SessionsPage({
   searchParams,
@@ -35,34 +37,34 @@ export default async function SessionsPage({
         <SectionHeader>{t("title")}</SectionHeader>
         <Link
           href="/create"
-          className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg tracking-wide text-signal"
+          className="rm-press inline-flex min-h-11 items-center border border-signal bg-graphite px-4 font-display text-lg tracking-wide text-signal hover:bg-signal hover:text-obsidian"
         >
           {t("new")}
         </Link>
       </div>
-      <div>
+      <div className="no-scrollbar flex items-center gap-4 overflow-x-auto">
         <Link
           href="/sessions/requests"
-          className="inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-ash underline"
+          className="rm-press inline-flex min-h-11 shrink-0 items-center font-mono text-xs uppercase tracking-widest text-ash underline hover:text-bone"
         >
           {t("myRequests")}
         </Link>
         <Link
           href="/sessions/notifications"
-          className="ml-4 inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-ash underline"
+          className="rm-press inline-flex min-h-11 shrink-0 items-center font-mono text-xs uppercase tracking-widest text-ash underline hover:text-bone"
         >
           {(await getTranslations("arrival.notifications"))("link", { n: unread })}
         </Link>
         <Link
           href="/sessions/laps"
-          className="ml-4 inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-ash underline"
+          className="rm-press inline-flex min-h-11 shrink-0 items-center font-mono text-xs uppercase tracking-widest text-ash underline hover:text-bone"
         >
           {(await getTranslations("timing.history"))("link")}
         </Link>
       </div>
       <div className="stripe" aria-hidden />
 
-      <nav aria-label={t("tabsLabel")} className="flex gap-2 border-b border-line">
+      <nav aria-label={t("tabsLabel")} className="no-scrollbar flex gap-2 overflow-x-auto border-b border-line">
         <Link
           href="/sessions"
           aria-current={!isNearby ? "page" : undefined}
@@ -82,25 +84,30 @@ export default async function SessionsPage({
       {isNearby ? (
         <NearbySessionsTab />
       ) : myData?.failed ? (
-        <div role="alert" className="border border-signal p-6 text-center">
+        <div role="alert" className="border border-signal bg-graphite p-6 text-center">
           <p className="font-display text-2xl">{t("error")}</p>
           <p className="mt-2 text-sm text-ash">{t("errorHint")}</p>
           <Link
             href="/sessions"
-            className="mt-4 inline-flex min-h-11 items-center border border-signal px-4 text-signal"
+            className="rm-press mt-4 inline-flex min-h-11 items-center border border-signal px-4 text-signal hover:bg-signal hover:text-obsidian"
           >
             {(await getTranslations("system"))("retry")}
           </Link>
         </div>
       ) : (
         <>
-          <nav aria-label={t("filterLabel")} className="flex flex-wrap gap-2">
+          <nav aria-label={t("filterLabel")} className="no-scrollbar flex flex-nowrap gap-2 overflow-x-auto sm:flex-wrap">
             {[null, ...FILTERS].map((f) => (
               <Link
                 key={f ?? "all"}
                 href={f ? `/sessions?status=${f}` : "/sessions"}
                 aria-current={f === active ? "page" : undefined}
-                className={cn(pill, f === active ? "border-signal text-signal" : "border-line text-ash")}
+                className={cn(
+                  pill,
+                  f === active
+                    ? "border-signal bg-graphite text-signal"
+                    : "border-line bg-obsidian/40 text-ash hover:border-ash hover:text-bone",
+                )}
               >
                 {t(`filter.${f ?? "all"}`)} · {n(f)}
               </Link>

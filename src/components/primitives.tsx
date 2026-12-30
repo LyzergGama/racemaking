@@ -1,20 +1,37 @@
 "use client";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
+import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
+
 export const Skeleton = ({ className }: { className?: string }) => (
-  <div aria-hidden className={cn("animate-pulse bg-line", className)} />
+  <div aria-hidden className={cn("rm-skeleton", className)} />
 );
+
 type Overlay = { trigger: React.ReactNode; title: string; children: React.ReactNode };
-const panel = "fixed border-line bg-graphite p-4";
+const panel = "fixed z-50 border-line bg-graphite p-4 shadow-2xl";
+
 export function Modal({ trigger, title, children }: Overlay) {
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-obsidian/80" />
-        <Dialog.Content className={cn(panel, "left-1/2 top-1/2 w-[90vw] max-w-md -translate-x-1/2 -translate-y-1/2 border")}>
-          <Dialog.Title className="font-display text-2xl">{title}</Dialog.Title>
+        <Dialog.Overlay className="rm-overlay fixed inset-0 z-50 bg-obsidian/80 backdrop-blur-xs" />
+        <Dialog.Content
+          className={cn(
+            panel,
+            "rm-modal left-1/2 top-1/2 w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 border",
+          )}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <Dialog.Title className="font-display text-2xl tracking-wide">{title}</Dialog.Title>
+            <Dialog.Close
+              aria-label="Tutup"
+              className="rm-press flex min-h-9 min-w-9 items-center justify-center border border-line bg-obsidian text-ash hover:border-signal hover:text-bone"
+            >
+              <X size={16} aria-hidden />
+            </Dialog.Close>
+          </div>
           <Dialog.Description className="sr-only">{title}</Dialog.Description>
           {children}
         </Dialog.Content>
@@ -22,15 +39,30 @@ export function Modal({ trigger, title, children }: Overlay) {
     </Dialog.Root>
   );
 }
+
 /** Bottom sheet on phones, side panel on desktop. */
 export function Sheet({ trigger, title, children }: Overlay) {
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-obsidian/60" />
-        <Dialog.Content className={cn(panel, "inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto border-t md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-96 md:border-l md:border-t-0")}>
-          <Dialog.Title className="font-display text-2xl">{title}</Dialog.Title>
+        <Dialog.Overlay className="rm-overlay fixed inset-0 z-50 bg-obsidian/65 backdrop-blur-xs" />
+        <Dialog.Content
+          className={cn(
+            panel,
+            "rm-drawer pb-safe inset-x-0 bottom-0 max-h-[82dvh] overflow-y-auto overscroll-contain border-t md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-96 md:border-l md:border-t-0",
+          )}
+        >
+          <div className="mx-auto mb-3 h-1 w-10 bg-line md:hidden" aria-hidden />
+          <div className="flex items-start justify-between gap-3">
+            <Dialog.Title className="font-display text-2xl tracking-wide">{title}</Dialog.Title>
+            <Dialog.Close
+              aria-label="Tutup"
+              className="rm-press flex min-h-9 min-w-9 items-center justify-center border border-line bg-obsidian text-ash hover:border-signal hover:text-bone"
+            >
+              <X size={16} aria-hidden />
+            </Dialog.Close>
+          </div>
           <Dialog.Description className="sr-only">{title}</Dialog.Description>
           {children}
         </Dialog.Content>
@@ -38,15 +70,26 @@ export function Sheet({ trigger, title, children }: Overlay) {
     </Dialog.Root>
   );
 }
+
 export function TabSet({ tabs }: { tabs: { id: string; label: string; content: React.ReactNode }[] }) {
   return (
     <Tabs.Root defaultValue={tabs[0]?.id}>
-      <Tabs.List className="flex border-b border-line">
+      <Tabs.List className="no-scrollbar flex overflow-x-auto border-b border-line">
         {tabs.map((t) => (
-          <Tabs.Trigger key={t.id} value={t.id} className="min-h-11 px-4 font-mono text-xs uppercase tracking-widest text-ash data-[state=active]:border-b-2 data-[state=active]:border-signal data-[state=active]:text-bone">{t.label}</Tabs.Trigger>
+          <Tabs.Trigger
+            key={t.id}
+            value={t.id}
+            className="rm-press min-h-11 shrink-0 cursor-pointer border-b-2 border-transparent px-4 font-mono text-xs uppercase tracking-widest text-ash hover:text-bone data-[state=active]:border-signal data-[state=active]:text-bone"
+          >
+            {t.label}
+          </Tabs.Trigger>
         ))}
       </Tabs.List>
-      {tabs.map((t) => <Tabs.Content key={t.id} value={t.id} className="py-4">{t.content}</Tabs.Content>)}
+      {tabs.map((t) => (
+        <Tabs.Content key={t.id} value={t.id} className="rm-screen-enter py-4">
+          {t.content}
+        </Tabs.Content>
+      ))}
     </Tabs.Root>
   );
 }
