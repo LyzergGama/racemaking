@@ -1,29 +1,44 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useTranslations } from "next-intl";
+import type { MapCamera } from "@/components/AppShellState";
 import { INDONESIA_VIEW } from "@/lib/geo/constants";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import { classifyMapError, MAP_DEGRADED_NOTICE_MS, MAP_LOAD_TIMEOUT_MS, type MapStatus } from "@/features/map/discovery/mapStatus";
 
-/** Client-only map. MapLibre is imported lazily so it stays out of the initial bundle. */
-export function MapCanvas({
-  provider,
-  onReady,
-  onStatus,
-}: {
+type MapCanvasProps = {
   provider: MapProviderConfig;
+  /** Optional initial camera restored from in-memory shell state across SPA tab switches. */
+  initialCamera?: MapCamera | null;
+  /** Camera-only notification on moveend (strictly for in-memory viewport restoration; never triggers discovery). */
+  onCameraChange?: (camera: MapCamera) => void;
   onReady?: (map: MapLibreMap) => void | (() => void);
   /** loading -> ready, or loading -> failed (style could not load, the library failed to start, or the load timed out); degraded = a tile or sprite failed on an otherwise working map. */
   onStatus?: (status: MapStatus) => void;
-}) {
+};
+
+/** Client-only map. MapLibre is imported lazily so it stays out of the initial bundle. */
+export const MapCanvas = memo(function MapCanvas({
+  provider,
+  initialCamera = null,
+  onCameraChange,
+  onReady,
+  onStatus,
+}: MapCanvasProps) {
   const el = useRef<HTMLDivElement>(null);
   const t = useTranslations("map");
   const statusRef = useRef(onStatus);
+  const readyRef = useRef(onReady);
+  const cameraChangeRef = useRef(onCameraChange);
+  const initialCameraRef = useRef(initialCamera);
+
   useEffect(() => {
     statusRef.current = onStatus;
+    readyRef.current = onReady;
+    cameraChangeRef.current = onCameraChange;
   });
 
   useEffect(() => {
@@ -54,11 +69,12 @@ export function MapCanvas({
 
         if (dead || !el.current) return;
 
+        const startCamera = initialCameraRef.current;
         map = new ml.Map({
           container: el.current,
           style: provider.styleUrl,
-          center: INDONESIA_VIEW.center,
-          zoom: INDONESIA_VIEW.zoom,
+          center: startCamera ? startCamera.center : INDONESIA_VIEW.center,
+          zoom: startCamera ? startCamera.zoom : INDONESIA_VIEW.zoom,
           attributionControl: false,
           dragRotate: false,
           pitchWithRotate: false,
@@ -69,6 +85,22 @@ export function MapCanvas({
         map.addControl(new ml.AttributionControl({ compact: true, customAttribution: provider.attribution }), "bottom-right");
 
         loadTimer = setTimeout(fail, MAP_LOAD_TIMEOUT_MS);
+
+        const syncZoomAttr = () => {
+          if (map && el.current) {
+            el.current.setAttribute("data-map-zoom", map.getZoom().toFixed(2));
+          }
+        };
+
+        map.on("moveend", () => {
+          if (!map || dead) return;
+          syncZoomAttr();
+          const center = map.getCenter();
+          cameraChangeRef.current?.({
+            center: [center.lng, center.lat],
+            zoom: map.getZoom(),
+          });
+        });
 
         map.on("error", (ev) => {
           const kind = classifyMapError(ev as unknown as Parameters<typeof classifyMapError>[0], provider.styleUrl, loaded);
@@ -83,8 +115,9 @@ export function MapCanvas({
           if (!map || dead || failed) return;
           loaded = true;
           clearTimeout(loadTimer);
+          syncZoomAttr();
           report("ready");
-          cleanup = onReady?.(map);
+          cleanup = readyRef.current?.(map);
         });
       } catch (error) {
         console.error("[RaceMAKING] Map initialization failed:", error);
@@ -99,8 +132,6 @@ export function MapCanvas({
       if (typeof cleanup === "function") cleanup();
       map?.remove();
     };
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
 
   return (
@@ -121,4 +152,4 @@ export function MapCanvas({
       )}
     </>
   );
-}
+});

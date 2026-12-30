@@ -87,7 +87,7 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
   const vehicle = s.vehicleKind ? (await getTranslations("discovery"))(`vehicle.${s.vehicleKind}`) : (await getTranslations("sessions"))("vehicleAny");
   return (
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
-      <Link href="/sessions/requests" className="inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
+      <Link href="/sessions/requests" className="rm-press inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash hover:text-bone"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
       <header className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2"><CategoryChips category={s.category} /><SessionStatusBadge status={s.status} /></div>
         <h1 className="break-words font-display text-4xl leading-none tracking-wide md:text-5xl">{s.title}</h1>

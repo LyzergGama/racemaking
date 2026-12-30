@@ -37,14 +37,14 @@ export function NearbySessionCard({
   return (
     <li
       className={cn(
-        "border border-line border-l-4 bg-graphite p-4",
+        "border border-line border-l-4 bg-graphite p-4 transition-colors hover:border-ash/60",
         compete ? "border-l-signal" : "border-l-acid",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CategoryChips category={s.category} />
         <div className="flex flex-wrap items-center gap-2">
-          <span className="border border-line bg-obsidian px-2 py-0.5 font-mono text-xs text-bone">
+          <span className="border border-line bg-obsidian px-2 py-0.5 font-mono text-xs tabular-nums text-bone">
             {formatDiscoveryDistance(s.distanceM)}
           </span>
           {frozen ? (
@@ -63,7 +63,7 @@ export function NearbySessionCard({
         </div>
       )}
 
-      <dl className="mt-3 grid gap-1 font-mono text-xs text-ash sm:grid-cols-2">
+      <dl className="mt-3 grid gap-1.5 font-mono text-xs text-ash sm:grid-cols-2">
         <div>
           <dt className="sr-only">{t("rowStart")}</dt>
           <dd>{formatDateTime(s.startsAt)}</dd>
@@ -78,7 +78,7 @@ export function NearbySessionCard({
         </div>
         <div>
           <dt className="sr-only">{t("rowCapacity")}</dt>
-          <dd>{st("capacity", { n: s.capacity })}</dd>
+          <dd className="tabular-nums">{st("capacity", { n: s.capacity })}</dd>
         </div>
       </dl>
 
@@ -95,14 +95,14 @@ export function NearbySessionCard({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((o) => !o)}
-          className="inline-flex min-h-11 items-center border border-line px-4 font-display text-lg tracking-wide text-bone hover:border-ash"
+          className="rm-press inline-flex min-h-11 cursor-pointer items-center border border-line bg-obsidian/60 px-4 font-display text-lg tracking-wide text-bone hover:border-signal"
         >
           {expanded ? st("nearby.hideDetails") : st("nearby.details")}
         </button>
       </div>
 
       {expanded && (
-        <div className="mt-3 space-y-3 border-t border-line pt-3">
+        <div className="rm-dropdown-in mt-3 space-y-3 border-t border-line pt-3">
           {s.venueId && venueGeometry.status === "loading" && (
             <p role="status" className="text-xs text-ash">{t("geometryLoading")}</p>
           )}

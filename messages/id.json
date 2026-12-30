@@ -9,7 +9,16 @@
     "sessions": "SESI",
     "create": "BUAT",
     "chats": "OBROLAN",
-    "profile": "PROFIL"
+    "profile": "PROFIL",
+    "primaryLabel": "Navigasi utama",
+    "mobileLabel": "Navigasi bawah",
+    "loadingRoute": "Memuat halaman…"
+  },
+  "sheet": {
+    "dragHandle": "Geser panel ke atas atau ke bawah",
+    "expand": "Perluas panel",
+    "collapse": "Perkecil panel",
+    "close": "Tutup panel"
   },
   "placeholder": {
     "label": "PLACEHOLDER",

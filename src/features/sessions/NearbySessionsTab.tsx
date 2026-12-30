@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useAppShellState } from "@/components/AppShellState";
 import { Button, EmptyState, TechLabel } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { backendConfigured } from "@/lib/env";
@@ -10,9 +11,7 @@ import { DiscoveryFilters } from "@/features/map/DiscoveryFilters";
 import { LocatingNotice, LocationRequiredNotice } from "@/features/map/LocationRequiredNotice";
 import { compareSessions } from "@/features/map/discovery/spots";
 import {
-  DEFAULT_SORT,
   DISCOVERY_SORTS,
-  NO_FILTERS,
   activeFilterCount,
   type DiscoveryFilters as Filters,
   type DiscoverySort,
@@ -39,9 +38,36 @@ export function NearbySessionsTab({
   const m = useTranslations("map");
   const st = useTranslations("sessions");
   const filtersId = useId();
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [sort, setSort] = useState<DiscoverySort>(DEFAULT_SORT);
+  const shellStore = useAppShellState();
+  const [initialNearby] = useState(() => shellStore.getNearbyMemory());
+  const [filters, setFiltersState] = useState<Filters>(initialNearby.filters);
+  const [sort, setSortState] = useState<DiscoverySort>(initialNearby.sort);
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const setFilters = useCallback(
+    (next: Filters) => {
+      setFiltersState(next);
+      shellStore.patchNearbyMemory({ filters: next });
+    },
+    [shellStore],
+  );
+
+  const setSort = useCallback(
+    (next: DiscoverySort) => {
+      setSortState(next);
+      shellStore.patchNearbyMemory({ sort: next });
+    },
+    [shellStore],
+  );
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFiltersOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filtersOpen]);
 
   const { originState, state, refreshLocation, retryLocation, retryDiscovery } = useNearbyDiscovery(
     filters,
@@ -62,8 +88,8 @@ export function NearbySessionsTab({
   return (
     <section aria-label={st("nearby.heading")} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex min-h-11 items-center border border-signal/60 bg-graphite px-3 font-mono text-[11px] uppercase tracking-widest text-bone">
+        <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-2 overflow-x-auto sm:flex-wrap">
+          <span className="inline-flex min-h-11 shrink-0 items-center border border-signal/60 bg-graphite px-3 font-mono text-[11px] uppercase tracking-widest text-bone">
             {m("radiusBadge")}
           </span>
           <button
@@ -72,7 +98,10 @@ export function NearbySessionsTab({
             aria-controls={filtersId}
             disabled={!enabled}
             onClick={() => setFiltersOpen((o) => !o)}
-            className="inline-flex min-h-11 items-center gap-2 border border-line bg-graphite px-3 text-sm text-bone hover:border-ash disabled:opacity-40"
+            className={cn(
+              "rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 border bg-graphite px-3 text-sm text-bone hover:border-ash disabled:cursor-not-allowed disabled:opacity-40",
+              filtersOpen || nFilters > 0 ? "border-signal text-signal" : "border-line",
+            )}
           >
             <SlidersHorizontal size={16} aria-hidden />
             <span>
@@ -84,7 +113,7 @@ export function NearbySessionsTab({
             type="button"
             disabled={!enabled || locating}
             onClick={refreshLocation}
-            className="inline-flex min-h-11 items-center gap-2 border border-line bg-graphite px-3 text-sm text-bone hover:border-ash disabled:opacity-40"
+            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 border border-line bg-graphite px-3 text-sm text-bone hover:border-ash disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RefreshCw size={16} aria-hidden className={locating ? "animate-spin" : undefined} />
             <span>{locating ? m("refreshingLocation") : m("refreshLocation")}</span>
@@ -102,8 +131,8 @@ export function NearbySessionsTab({
                   aria-pressed={sort === opt}
                   onClick={() => setSort(opt)}
                   className={cn(
-                    "min-h-11 border px-3 font-mono text-[11px] uppercase tracking-wider",
-                    sort === opt ? "border-signal text-signal" : "border-line text-ash hover:text-bone",
+                    "rm-press min-h-11 cursor-pointer border px-3 font-mono text-[11px] uppercase tracking-wider",
+                    sort === opt ? "border-signal bg-graphite text-signal" : "border-line text-ash hover:text-bone",
                   )}
                 >
                   {t(`sort.${opt}`)}
@@ -115,7 +144,9 @@ export function NearbySessionsTab({
       </div>
 
       {enabled && filtersOpen && (
-        <DiscoveryFilters id={filtersId} filters={filters} onChange={setFilters} sort={sort} onSortChange={setSort} />
+        <div className="rm-dropdown-in">
+          <DiscoveryFilters id={filtersId} filters={filters} onChange={setFilters} sort={sort} onSortChange={setSort} />
+        </div>
       )}
 
       {!enabled && <p className="text-sm text-ash">{t("inactive")}</p>}

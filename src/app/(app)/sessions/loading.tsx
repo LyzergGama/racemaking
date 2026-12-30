@@ -1,4 +1,5 @@
-import { Skeleton } from "@/components/primitives";
+import { SessionsListSkeleton } from "@/components/Skeletons";
+
 export default function Loading() {
-  return <div role="status" aria-busy className="mx-auto max-w-3xl space-y-3 p-4 md:p-8"><Skeleton className="h-10 w-1/3" /><Skeleton className="h-8 w-2/3" /><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>;
+  return <SessionsListSkeleton />;
 }

@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useSwipeDownDismiss } from "@/components/BottomSheet";
 import { cn } from "@/lib/cn";
 import { hasEnded } from "@/features/directions/access";
 import type { MapProviderConfig } from "@/lib/map/provider";
@@ -838,6 +839,22 @@ export function NavigationScreen({
     setFitTrigger((n) => n + 1);
   };
 
+  const stepsDrawerRef = useRef<HTMLElement>(null);
+  const closeStepsDrawer = useCallback(() => setStepsDrawerOpen(false), []);
+  const stepsSwipeHandlers = useSwipeDownDismiss(stepsDrawerRef, closeStepsDrawer);
+
+  // Close open navigation overlays on Escape for quick keyboard/mobile dismissal.
+  useEffect(() => {
+    if (!stepsDrawerOpen && !searchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (stepsDrawerOpen) setStepsDrawerOpen(false);
+      else if (searchOpen) setSearchOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stepsDrawerOpen, searchOpen]);
+
   const activeStep =
     route && progress ? route.steps[progress.currentStepIndex] ?? route.steps[route.steps.length - 1] : null;
   const nextStep =
@@ -975,9 +992,9 @@ export function NavigationScreen({
       {phase === "idle" && (
         <section
           aria-label={t("searchSectionLabel")}
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 p-3 md:p-4"
+          className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-20 p-3 md:p-4"
         >
-          <div className="pointer-events-auto mx-auto max-w-xl border border-line bg-graphite/95 shadow-2xl backdrop-blur">
+          <div className="pointer-events-auto mx-auto max-w-xl border border-line bg-graphite/95 shadow-2xl backdrop-blur-md">
             <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
               <div className="flex items-center gap-2">
                 <NavIcon size={16} className="text-signal" aria-hidden />
@@ -1228,9 +1245,9 @@ export function NavigationScreen({
       {isGuiding && activeStep && progress && (
         <section
           aria-label={t("maneuverHudLabel")}
-          className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 md:p-4"
+          className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 md:p-4"
         >
-          <div className="pointer-events-auto mx-auto max-w-2xl border-2 border-line bg-obsidian/95 shadow-2xl">
+          <div className="rm-dropdown-in pointer-events-auto mx-auto max-w-2xl border-2 border-line bg-obsidian/95 shadow-2xl backdrop-blur-md">
             <div className="flex items-stretch">
               <div
                 className={cn(
@@ -1435,21 +1452,30 @@ export function NavigationScreen({
       {/* TURN-BY-TURN STEP LIST DRAWER OVERLAY */}
       {stepsDrawerOpen && route && (
         <aside
+          ref={stepsDrawerRef}
           aria-label={t("stepsDrawerLabel")}
-          className="absolute inset-x-3 bottom-40 top-36 z-30 mx-auto flex max-w-xl flex-col border border-line bg-obsidian/98 shadow-2xl"
+          className="rm-sheet-enter absolute inset-x-3 bottom-40 top-32 z-30 mx-auto flex max-w-xl flex-col border border-line bg-obsidian/98 shadow-2xl backdrop-blur-md transition-transform duration-150 ease-out"
         >
-          <div className="flex items-center justify-between border-b border-line bg-graphite px-4 py-2.5">
-            <span className="font-display text-xl tracking-wide text-bone">{t("stepsDrawerTitle")}</span>
-            <button
-              type="button"
-              onClick={() => setStepsDrawerOpen(false)}
-              aria-label={t("closeSteps")}
-              className="flex min-h-9 min-w-9 items-center justify-center border border-line text-bone hover:border-signal"
-            >
-              <X size={16} aria-hidden />
-            </button>
+          <div
+            {...stepsSwipeHandlers}
+            className="shrink-0 touch-none select-none border-b border-line bg-graphite"
+          >
+            <div className="flex justify-center pt-2 md:hidden" aria-hidden>
+              <span className="h-1 w-10 bg-line" />
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="font-display text-xl tracking-wide text-bone">{t("stepsDrawerTitle")}</span>
+              <button
+                type="button"
+                onClick={() => setStepsDrawerOpen(false)}
+                aria-label={t("closeSteps")}
+                className="rm-press flex min-h-9 min-w-9 cursor-pointer items-center justify-center border border-line bg-obsidian text-bone hover:border-signal"
+              >
+                <X size={16} aria-hidden />
+              </button>
+            </div>
           </div>
-          <ol className="flex-1 divide-y divide-line overflow-y-auto">
+          <ol className="flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
             {route.steps.slice(progress?.currentStepIndex ?? 0).map((step) => (
               <li key={step.index} className="flex items-center gap-3 px-4 py-3">
                 <ManeuverIcon type={step.maneuverType} modifier={step.modifier} size={22} className="shrink-0 text-acid" />
@@ -1472,7 +1498,7 @@ export function NavigationScreen({
           aria-label={t("previewSectionLabel")}
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 md:p-4"
         >
-          <div className="pointer-events-auto mx-auto max-w-2xl border border-line bg-graphite/95 shadow-2xl backdrop-blur">
+          <div className="rm-sheet-enter pointer-events-auto mx-auto max-w-2xl border border-line bg-graphite/95 shadow-2xl backdrop-blur-md">
             <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1743,7 +1769,7 @@ export function NavigationScreen({
           aria-label={t("telemetryDockLabel")}
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-2.5 md:p-4"
         >
-          <div className="pointer-events-auto mx-auto max-w-2xl border border-line bg-obsidian/95 shadow-2xl">
+          <div className="rm-sheet-enter pointer-events-auto mx-auto max-w-2xl border border-line bg-obsidian/95 shadow-2xl backdrop-blur-md">
             <div className="grid grid-cols-3 divide-x divide-line border-b border-line">
               <div className="px-3 py-2">
                 <div className="font-mono text-[10px] uppercase tracking-widest text-ash">{t("remainingDistance")}</div>
@@ -1781,7 +1807,7 @@ export function NavigationScreen({
                 <button
                   type="button"
                   onClick={handleStopGuidance}
-                  className="inline-flex min-h-11 touch-manipulation select-none items-center gap-1.5 border border-line bg-graphite px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
+                  className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-line bg-graphite px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
                 >
                   <Square size={12} aria-hidden />
                   <span>{t("stopAction")}</span>
@@ -1789,7 +1815,7 @@ export function NavigationScreen({
                 <button
                   type="button"
                   onClick={handleCancelNavigation}
-                  className="inline-flex min-h-11 touch-manipulation select-none items-center gap-1.5 border border-signal bg-signal px-3.5 font-display text-base tracking-wide text-obsidian"
+                  className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-signal bg-signal px-3.5 font-display text-base tracking-wide text-obsidian hover:bg-signal/90"
                 >
                   <X size={14} aria-hidden />
                   <span>{t("cancelAction")}</span>
@@ -1808,7 +1834,7 @@ export function NavigationScreen({
           aria-live="assertive"
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 md:p-4"
         >
-          <div className="pointer-events-auto mx-auto max-w-xl border-2 border-acid bg-obsidian/98 p-4 shadow-2xl">
+          <div className="rm-sheet-enter pointer-events-auto mx-auto max-w-xl border-2 border-acid bg-obsidian/98 p-4 shadow-2xl backdrop-blur-md">
             <div className="flex items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-acid text-obsidian">
                 <Flag size={26} strokeWidth={2.5} aria-hidden />
@@ -1822,7 +1848,7 @@ export function NavigationScreen({
               <button
                 type="button"
                 onClick={handleCancelNavigation}
-                className="min-h-11 border border-acid bg-acid px-6 font-display text-xl tracking-wide text-obsidian"
+                className="rm-press min-h-11 cursor-pointer border border-acid bg-acid px-6 font-display text-xl tracking-wide text-obsidian hover:bg-acid/90"
               >
                 {t("doneAction")}
               </button>
