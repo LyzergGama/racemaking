@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import type { LngLat } from "@/lib/geo/ewkb";
 import { utcToLocalInput, type ZoneCode } from "@/lib/time/zones";
+import { GlobalPlaceSearch } from "@/features/search/GlobalPlaceSearch";
 import { createSessionDraft, updateSession, type SessionFormState } from "./actions";
 import { AreaField, Section, SelectField, TextField } from "./controls";
 import { MeetingPointPicker } from "./MeetingPointPicker";
@@ -34,10 +35,11 @@ function initial(p: Props) {
 const count = (v: string, max: number, t: (k: string, o: { n: number; max: number }) => string) => t("counter", { n: v.length, max });
 
 export function SessionForm(props: Props) {
-  const t = useTranslations(); const c = useTranslations("create");
+  const t = useTranslations(); const c = useTranslations("create"); const ps = useTranslations("placeSearch");
   const edit = props.mode === "edit";
   const scope = edit ? props.scope : "full";
   const [f, setF] = useState(() => initial(props));
+  const [selectedPlaceLabel, setSelectedPlaceLabel] = useState<string | null>(null);
   const [client, setClient] = useState<SessionFormState>({});
   const [state, action, pending] = useActionState(edit ? updateSession : createSessionDraft, {} as SessionFormState);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((p) => ({ ...p, [k]: v })); setClient({}); };
@@ -143,8 +145,32 @@ export function SessionForm(props: Props) {
             )}
             {!f.venueId && (<>
             <p className="text-sm text-ash">{c("meetingHelp")}</p>
+            <GlobalPlaceSearch
+              variant="inline"
+              label={ps("createLabel")}
+              placeholder={ps("createPlaceholder")}
+              testId="create-place-search"
+              onSelect={(place) => {
+                const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+                const suggestedArea = (place.subtitle?.split(",")[0] ?? place.name ?? "").trim().slice(0, LIMITS.label);
+                setSelectedPlaceLabel(place.name ?? place.label);
+                setF((s) => ({
+                  ...s,
+                  lat: String(round6(place.lat)),
+                  lng: String(round6(place.lng)),
+                  areaLabel: s.areaLabel.trim() ? s.areaLabel : suggestedArea,
+                }));
+                setClient({});
+              }}
+              onClear={() => setSelectedPlaceLabel(null)}
+            />
+            {selectedPlaceLabel && (
+              <p role="status" className="text-xs text-acid">
+                {ps("createSelectedHint", { place: selectedPlaceLabel })}
+              </p>
+            )}
             <MeetingPointPicker provider={props.provider} label={c("mapLabel")} value={point}
-              onChange={(p) => { setF((s) => ({ ...s, lat: String(p.lat), lng: String(p.lng) })); setClient({}); }} />
+              onChange={(p) => { setSelectedPlaceLabel(null); setF((s) => ({ ...s, lat: String(p.lat), lng: String(p.lng) })); setClient({}); }} />
             <input type="hidden" name="lat" value={f.lat} />
             <input type="hidden" name="lng" value={f.lng} />
             <p role="status" className="text-sm text-ash">

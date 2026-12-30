@@ -1525,5 +1525,47 @@
       "invalidRequest": "Permintaan rute atau tujuan tidak valid.",
       "providerUnavailable": "Layanan navigasi sementara tidak dapat dijangkau. Coba lagi."
     }
+  },
+  "placeSearch": {
+    "label": "Cari tempat, jalan, atau sirkuit",
+    "placeholder": "Cari tempat, kota, jalan, atau sirkuit…",
+    "createLabel": "Cari alamat atau tempat titik temu",
+    "createPlaceholder": "Cari kafe, pom bensin, jalan, atau sirkuit…",
+    "routePlaceholder": "Lompat ke kota, jalan, atau area…",
+    "action": "CARI",
+    "searchingShort": "…",
+    "searching": "Mencari tempat…",
+    "clear": "Hapus pencarian",
+    "resultsLabel": "Saran tempat",
+    "empty": "Tempat tidak ditemukan.",
+    "emptyHint": "Coba nama kota, jalan, sirkuit, atau koordinat (-6.53, 106.85).",
+    "coordinateHint": "Kamu tetap dapat mengetik koordinat langsung (contoh: -6.535, 106.858).",
+    "retry": "Coba lagi",
+    "fallbackBadge": "CADANGAN",
+    "selectedTitle": "TEMPAT DIPILIH",
+    "selectedClear": "Hapus pilihan tempat",
+    "navigateHere": "Navigasi ke sini",
+    "discoveryUnchanged": "Batas penemuan sesi tetap 100 km dari lokasi perangkatmu.",
+    "createSelectedHint": "Pin titik temu dipindahkan ke {place}. Kamu dapat menggeser pin di peta untuk presisi.",
+    "category": {
+      "circuit": "Sirkuit",
+      "poi": "Tempat",
+      "address": "Alamat",
+      "street": "Jalan",
+      "neighborhood": "Lingkungan",
+      "district": "Kecamatan",
+      "city": "Kota",
+      "region": "Wilayah",
+      "country": "Negara",
+      "coordinates": "Koordinat",
+      "place": "Tempat"
+    },
+    "err": {
+      "notConfigured": "Layanan pencarian tempat belum dikonfigurasi di server.",
+      "rateLimited": "Terlalu banyak permintaan pencarian. Tunggu sebentar lalu coba lagi.",
+      "network": "Koneksi jaringan terganggu. Periksa sinyal data lalu coba lagi.",
+      "invalid": "Kata kunci pencarian minimal 2 karakter.",
+      "unavailable": "Pencarian tempat sementara tidak dapat dijangkau. Coba lagi."
+    }
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LocateFixed, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -10,10 +11,13 @@ import { Button, PlaceholderTag, TechLabel } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { backendConfigured } from "@/lib/env";
 import type { MapProviderConfig } from "@/lib/map/provider";
+import { GlobalPlaceSearch } from "@/features/search/GlobalPlaceSearch";
+import type { PlaceSearchResult } from "@/features/search/types";
 import { DiscoveryBoundaryOverlay } from "./DiscoveryBoundaryOverlay";
 import { DiscoveryFilters } from "./DiscoveryFilters";
 import { DiscoveryMarkersLayer } from "./DiscoveryMarkersLayer";
 import { DiscoveryPanel } from "./DiscoveryPanel";
+import { focusMapOnPlace, SelectedPlaceCard, SelectedPlaceOverlay } from "./SelectedPlaceOverlay";
 import { VenueGeometryOverlay } from "./VenueGeometryOverlay";
 import { geodesicCircleBounds } from "./discovery/circle";
 import type { MapStatus } from "./discovery/mapStatus";
@@ -53,6 +57,7 @@ function frameBoundary(map: MapLibreMap, origin: DiscoveryOrigin, duration: numb
 
 export function MapScreen({ provider }: { provider: MapProviderConfig | null }) {
   const t = useTranslations();
+  const router = useRouter();
   const filtersId = useId();
   const shellStore = useAppShellState();
   const [initialMapMemory] = useState(() => shellStore.getMapMemory());
@@ -64,11 +69,12 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(initialMapMemory.selectedSpotKey);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialMapMemory.selectedSessionId);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(initialMapMemory.selectedPlace);
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>(initialMapMemory.sheetSnap);
   const framedOriginRef = useRef<number | null>(initialMapMemory.framedOriginAt);
   const hasRestoredCameraRef = useRef<boolean>(initialMapMemory.camera !== null);
 
-  // Discovery is strictly anchored to one-shot device GPS and NEVER attaches to map moveend/pan/zoom events (ADR 0018).
+  // Discovery is strictly anchored to one-shot device GPS and NEVER attaches to map moveend/pan/zoom/search events (ADR 0018).
   const { originState, origin, state, refreshLocation, retryLocation, retryDiscovery } = useNearbyDiscovery(
     filters,
     sort,
@@ -132,6 +138,39 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
     setSelectedSessionId(null);
     shellStore.patchMapMemory({ selectedSpotKey: null, selectedSessionId: null });
   }, [shellStore]);
+
+  const handleSelectPlace = useCallback(
+    (place: PlaceSearchResult) => {
+      setFiltersOpen(false);
+      setSelectedPlace(place);
+      shellStore.patchMapMemory({ selectedPlace: place });
+      if (map) {
+        focusMapOnPlace(map, place);
+      }
+    },
+    [map, shellStore],
+  );
+
+  const [searchResetKey, setSearchResetKey] = useState(0);
+
+  const handleClearPlace = useCallback(() => {
+    setSelectedPlace(null);
+    shellStore.patchMapMemory({ selectedPlace: null });
+  }, [shellStore]);
+
+  const handleClearPlaceFromCard = useCallback(() => {
+    setSelectedPlace(null);
+    shellStore.patchMapMemory({ selectedPlace: null });
+    setSearchResetKey((k) => k + 1);
+  }, [shellStore]);
+
+  const handleNavigateToPlace = useCallback(
+    (place: PlaceSearchResult) => {
+      shellStore.setPendingNavPlace(place);
+      router.push("/navigate");
+    },
+    [shellStore, router],
+  );
 
   const back = useCallback(() => {
     const spot = spots.find((s) => s.key === selectedSpotKey);
@@ -217,6 +256,11 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
 
   const nFilters = activeFilterCount(filters);
   const locating = originState.status === "locating";
+  // Passive proximity bias from already-acquired discovery origin (never requests GPS just to search).
+  const searchProximity = useMemo(
+    () => (origin ? { lat: origin.lat, lng: origin.lng } : null),
+    [origin],
+  );
   // Ensure location-required retry CTA is immediately readable on phones without dragging.
   const effectiveSheetSnap: SheetSnap =
     originState.status === "error" && sheetSnap === "peek" ? "half" : sheetSnap;
@@ -246,8 +290,21 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
           onSelectSpot={onSelectSpot}
         />
       )}
+      {provider && <SelectedPlaceOverlay map={map} place={selectedPlace} />}
 
       <div className="pt-safe pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-col items-start gap-2 md:right-auto md:max-w-[calc(100%-24rem)]">
+        <div className="pointer-events-auto w-full max-w-md">
+          <GlobalPlaceSearch
+            key={searchResetKey}
+            variant="map-overlay"
+            proximity={searchProximity}
+            initialQuery={selectedPlace?.name ?? selectedPlace?.label ?? ""}
+            onSelect={handleSelectPlace}
+            onClear={handleClearPlace}
+            testId="map-place-search"
+          />
+        </div>
+
         <div className="no-scrollbar pointer-events-auto flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pr-2 sm:flex-wrap sm:gap-2 sm:pr-0">
           <span className="inline-flex min-h-11 shrink-0 items-center border border-signal/70 bg-graphite/95 px-2.5 font-mono text-[11px] uppercase tracking-widest text-bone shadow-lg backdrop-blur-md sm:px-3">
             {t("map.radiusBadge")}
@@ -293,6 +350,15 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
           <div className="rm-dropdown-in pointer-events-auto w-full max-w-sm shadow-2xl">
             <DiscoveryFilters id={filtersId} filters={filters} onChange={changeFilters} sort={sort} onSortChange={changeSort} />
           </div>
+        )}
+
+        {selectedPlace && !filtersOpen && (
+          <SelectedPlaceCard
+            place={selectedPlace}
+            showDiscoveryNote={backendConfigured && Boolean(origin)}
+            onClear={handleClearPlaceFromCard}
+            onNavigate={handleNavigateToPlace}
+          />
         )}
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">

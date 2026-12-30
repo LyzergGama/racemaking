@@ -7,6 +7,7 @@ import {
   type DiscoveryFilters,
   type DiscoverySort,
 } from "@/features/map/discovery/types";
+import type { PlaceSearchResult } from "@/features/search/types";
 
 export type MapCamera = {
   center: [number, number];
@@ -22,6 +23,7 @@ export type MapScreenMemory = {
   sort: DiscoverySort;
   selectedSpotKey: string | null;
   selectedSessionId: string | null;
+  selectedPlace: PlaceSearchResult | null;
   sheetSnap: SheetSnap;
 };
 
@@ -37,6 +39,8 @@ export type AppShellStore = {
   patchMapMemory: (patch: Partial<MapScreenMemory>) => void;
   getNearbyMemory: () => NearbyTabMemory;
   patchNearbyMemory: (patch: Partial<NearbyTabMemory>) => void;
+  setPendingNavPlace: (place: PlaceSearchResult | null) => void;
+  consumePendingNavPlace: () => PlaceSearchResult | null;
 };
 
 const MAX_SCROLL_KEYS = 40;
@@ -49,6 +53,7 @@ function createInitialMapMemory(): MapScreenMemory {
     sort: DEFAULT_SORT,
     selectedSpotKey: null,
     selectedSessionId: null,
+    selectedPlace: null,
     sheetSnap: "peek",
   };
 }
@@ -62,7 +67,7 @@ function createInitialNearbyMemory(): NearbyTabMemory {
 
 /**
  * Pure in-memory client store shared across app routes while the SPA session is live.
- * Preserves scroll offsets, map camera (center/zoom), filters, and bottom-sheet snap state
+ * Preserves scroll offsets, map camera (center/zoom), filters, selected place, and bottom-sheet snap state
  * across tab switches without ever writing to localStorage, sessionStorage, cookies, or URLs.
  * Cleared automatically on full page reload.
  */
@@ -70,6 +75,7 @@ export function createAppShellStore(): AppShellStore {
   const scrollMap = new Map<string, number>();
   let mapMemory = createInitialMapMemory();
   let nearbyMemory = createInitialNearbyMemory();
+  let pendingNavPlace: PlaceSearchResult | null = null;
 
   return {
     getScroll(key: string) {
@@ -95,6 +101,14 @@ export function createAppShellStore(): AppShellStore {
     },
     patchNearbyMemory(patch: Partial<NearbyTabMemory>) {
       nearbyMemory = { ...nearbyMemory, ...patch };
+    },
+    setPendingNavPlace(place: PlaceSearchResult | null) {
+      pendingNavPlace = place;
+    },
+    consumePendingNavPlace() {
+      const next = pendingNavPlace;
+      pendingNavPlace = null;
+      return next;
     },
   };
 }

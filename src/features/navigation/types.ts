@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { placeSearchRequestSchema, placeSearchResultSchema } from "@/features/search/types";
 
 export const VEHICLE_MODES = ["motorcycle", "motor_scooter", "car"] as const;
 export type VehicleMode = (typeof VEHICLE_MODES)[number];
@@ -56,13 +57,7 @@ export const coordPairSchema = z.tuple([
   z.number().finite().min(-90).max(90),
 ]);
 
-export const navigationDestinationSchema = z.object({
-  label: z.string().min(1).max(300),
-  lat: z.number().finite().min(-90).max(90),
-  lng: z.number().finite().min(-180).max(180),
-  source: z.string().min(1).max(60),
-  placeId: z.string().max(200).optional(),
-});
+export const navigationDestinationSchema = placeSearchResultSchema;
 export type NavigationDestination = z.infer<typeof navigationDestinationSchema>;
 
 export const routeStepSchema = z.object({
@@ -96,16 +91,7 @@ export const navigationRouteSchema = z.object({
 });
 export type NavigationRoute = z.infer<typeof navigationRouteSchema>;
 
-export const searchRequestSchema = z.object({
-  query: z.string().trim().min(2).max(160),
-  limit: z.number().int().min(1).max(8).optional(),
-  proximity: z
-    .object({
-      lat: z.number().finite().min(-90).max(90),
-      lng: z.number().finite().min(-180).max(180),
-    })
-    .optional(),
-});
+export const searchRequestSchema = placeSearchRequestSchema;
 export type SearchRequest = z.infer<typeof searchRequestSchema>;
 
 export const routeRequestSchema = z.object({
