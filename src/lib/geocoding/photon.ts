@@ -20,7 +20,12 @@ export class PhotonProvider implements GeocodingProvider {
   }
   async search(query: string, opts: SearchOptions = {}): Promise<GeocodeResult[]> {
     const base = (this.o.baseUrl ?? "https://photon.komoot.io").replace(/\/$/, "");
-    const url = `${base}/api/?${new URLSearchParams({ q: query, limit: String(opts.limit ?? 5), bbox: BBOX })}`;
+    const params = new URLSearchParams({ q: query, limit: String(opts.limit ?? 5), bbox: BBOX });
+    if (opts.proximity) {
+      params.set("lat", opts.proximity.lat.toFixed(5));
+      params.set("lon", opts.proximity.lon.toFixed(5));
+    }
+    const url = `${base}/api/?${params}`;
     const res = await this.throttle(() => (this.o.fetchImpl ?? fetch)(url, { signal: opts.signal, headers: { Accept: "application/json", "User-Agent": this.o.userAgent ?? "RaceMAKING-dev" } }));
     if (!res.ok) throw new GeocodeError(`photon responded ${res.status}`, res.status);
     const json = (await res.json()) as { features?: { geometry?: { coordinates?: number[] }; properties?: Record<string, string | undefined> }[] };

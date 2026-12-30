@@ -13,6 +13,7 @@
   "e2e": "playwright test",
   "e2e:discovery": "playwright test -c playwright.discovery.config.ts",
   "e2e:timing": "playwright test -c playwright.timing.config.ts",
+  "e2e:navigation": "playwright test -c playwright.navigation.config.ts",
   "db:start": "npx supabase start",
   "db:stop": "npx supabase stop",
   "db:reset": "npx supabase db reset",

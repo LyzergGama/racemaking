@@ -5,6 +5,7 @@
   },
   "nav": {
     "map": "PETA",
+    "navigate": "NAVIGASI",
     "sessions": "SESI",
     "create": "BUAT",
     "chats": "OBROLAN",
@@ -1384,6 +1385,90 @@
       "lapTag": "Lap #{n}",
       "metrics": "{fixes} titik · GPS ±{acc} m · koridor {corridor}% · {dist} m",
       "loadFailed": "Riwayat lap tidak dapat dimuat."
+    }
+  },
+  "navigation": {
+    "title": "Navigasi GPS RaceMAKING",
+    "headerTitle": "NAVIGASI GPS",
+    "searchSectionLabel": "Pencarian tujuan navigasi",
+    "searchLabel": "Cari tujuan",
+    "searchPlaceholder": "Cari tujuan atau ketik koordinat (-6.53, 106.85)",
+    "clearSearch": "Hapus pencarian",
+    "searchingShort": "MENCARI…",
+    "searchAction": "CARI",
+    "vehicleModeLabel": "Mode kendaraan",
+    "mode": {
+      "motorcycle": "Motor",
+      "car": "Mobil"
+    },
+    "avoidTolls": "Hindari tol",
+    "searching": "Mencari lokasi tujuan…",
+    "coordinateHint": "Kamu tetap bisa memasukkan koordinat langsung (contoh: -6.535, 106.858) atau ketuk langsung pada peta.",
+    "searchEmpty": "Tujuan tidak ditemukan. Coba kata kunci lain atau masukkan koordinat langsung.",
+    "searchResultsLabel": "Hasil pencarian tujuan",
+    "retryGps": "Coba lagi GPS",
+    "privacyNote": "GPS aktif hanya saat layar terbuka · posisi presisi tidak disimpan atau dibagikan.",
+    "mapNotConfiguredBadge": "MODE HUD TANPA PETA DASAR",
+    "mapNotConfiguredHint": "Atur NEXT_PUBLIC_MAP_STYLE_URL di .env.local untuk menampilkan peta vektor. Panduan belok, kompas, dan telemetri GPS tetap berfungsi.",
+    "maneuverHudLabel": "Panduan belok aktif",
+    "thenLabel": "BERIKUTNYA",
+    "reroutingStatus": "Menghitung ulang rute…",
+    "rerouteRetry": "Hitung ulang",
+    "compassToggleLabel": "Kompas {heading}, mode {mode}. Ketuk untuk mengganti orientasi peta.",
+    "camera": {
+      "headingUp": "3D searah laju",
+      "northUp": "2D utara di atas"
+    },
+    "stepsListToggle": "Tampilkan daftar langkah rute",
+    "stepsShort": "Langkah",
+    "recenter": "Pusatkan",
+    "speedometerLabel": "Kecepatan GPS saat ini",
+    "stepsDrawerLabel": "Daftar langkah belok",
+    "stepsDrawerTitle": "DAFTAR LANGKAH RUTE",
+    "closeSteps": "Tutup daftar langkah",
+    "previewSectionLabel": "Pratinjau rute",
+    "destinationLabel": "TUJUAN",
+    "cancelAction": "Batal",
+    "waitingGpsForRoute": "Menunggu kunci sinyal GPS untuk menghitung rute dari posisimu…",
+    "calculatingRoute": "Menghitung rute terbaik…",
+    "retryRoute": "Coba hitung ulang",
+    "metricDistance": "JARAK",
+    "metricDuration": "ESTIMASI",
+    "metricEta": "TIBA",
+    "startAction": "MULAI NAVIGASI",
+    "previewSteps": "{n} langkah",
+    "telemetryDockLabel": "Telemetri perjalanan",
+    "remainingDistance": "SISA JARAK",
+    "remainingDuration": "SISA WAKTU",
+    "stopAction": "Hentikan",
+    "wakeLock": {
+      "active": "Layar tetap menyala aktif",
+      "unsupported": "Browser tidak mendukung Wake Lock (jaga layar tetap menyala)",
+      "inactive": "Wake Lock tidak aktif — jaga layar tetap terbuka"
+    },
+    "arrivedTitle": "TIBA DI TUJUAN",
+    "doneAction": "SELESAI",
+    "gps": {
+      "locked": "GPS ±{acc} m",
+      "weak": "GPS lemah ±{acc} m",
+      "acquiring": "Mencari GPS…",
+      "denied": "Izin GPS ditolak",
+      "deniedHint": "Aktifkan izin lokasi di browser agar navigasi dapat melacak posisimu.",
+      "unsupported": "GPS tidak didukung",
+      "unsupportedHint": "Perangkat atau browser ini tidak menyediakan API Geolocation.",
+      "insecure": "Butuh HTTPS",
+      "insecureHint": "Navigasi GPS hanya berjalan melalui koneksi aman HTTPS atau localhost.",
+      "lost": "Sinyal GPS terputus",
+      "lostHint": "Menunggu pemulihan sinyal satelit di area terbuka."
+    },
+    "err": {
+      "routingNotConfigured": "Layanan perhitungan rute belum dikonfigurasi di server.",
+      "geocoderNotConfigured": "Pencarian teks alamat belum dikonfigurasi di server.",
+      "noRouteFound": "Rute darat tidak ditemukan antara posisimu dan tujuan ini.",
+      "rateLimited": "Terlalu banyak permintaan navigasi. Tunggu sebentar lalu coba lagi.",
+      "network": "Koneksi jaringan terganggu. Periksa sinyal data lalu coba lagi.",
+      "invalidRequest": "Permintaan rute atau tujuan tidak valid.",
+      "providerUnavailable": "Layanan navigasi sementara tidak dapat dijangkau. Coba lagi."
     }
   }
 }
