@@ -381,6 +381,19 @@ export function NavigationMapCanvas({
         return;
       }
 
+      if (phase === "preview" && !route && destination) {
+        lastCameraRef.current = null;
+        map.easeTo({
+          center: [destination.lng, destination.lat],
+          zoom: 14.5,
+          pitch: 0,
+          bearing: 0,
+          duration: 500,
+          padding: { top: 48, bottom: 220, left: 0, right: 0 },
+        });
+        return;
+      }
+
       if (phase === "arrived" && destination) {
         lastCameraRef.current = null;
         map.easeTo({

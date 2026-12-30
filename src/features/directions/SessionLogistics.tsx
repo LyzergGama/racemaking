@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { ExternalLink, Navigation } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { DataRow, TechLabel } from "@/components/ui";
 import { RouteView } from "@/features/routes/RouteView";
@@ -7,7 +9,7 @@ import { formatKm } from "@/lib/format";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import { countdownApplies, directionsVisible, DIRECTIONS_STATUSES, hasEnded } from "./access";
 import { countdownState, formatClock, splitRemaining } from "./countdown";
-import { googleDirectionsUrl, type DestinationSource } from "./directionsUrl";
+import { googleDirectionsUrl, racemakingNavigateHref, type DestinationSource } from "./directionsUrl";
 import { useServerClock } from "./useServerClock";
 
 export type LogisticsDestination = { lat: number; lng: number; source: DestinationSource };
@@ -29,12 +31,13 @@ function Countdown({ startsAt, endsAt, now }: { startsAt: string; endsAt: string
 }
 
 /**
- * Countdown, Google Maps directions and the authorized route for ONE session. It only displays what the server already obtained from the existing private
- * RPCs; it holds no way to fetch anything itself and never reads the device position. The private parts disappear from the page as soon as the server-based
- * clock reaches ends_at, even if the tab stays open.
+ * Countdown, built-in RaceMAKING navigation link, Google Maps directions fallback and the authorized route for ONE session.
+ * It only displays what the server already obtained from the existing private RPCs; it holds no way to fetch anything itself,
+ * never reads the device position, and never places precise coordinates in the internal /navigate URL.
+ * The private parts disappear from the page as soon as the server-based clock reaches ends_at, even if the tab stays open.
  */
-export function SessionLogistics({ status, startsAt, endsAt, serverNow, destination, hasRoute, route, provider }: {
-  status: SessionStatus; startsAt: string; endsAt: string; serverNow: number;
+export function SessionLogistics({ sessionId, status, startsAt, endsAt, serverNow, destination, hasRoute, route, provider }: {
+  sessionId: string; status: SessionStatus; startsAt: string; endsAt: string; serverNow: number;
   destination: LogisticsDestination | null; hasRoute: boolean; route: LogisticsRoute | null; provider: MapProviderConfig | null;
 }) {
   const t = useTranslations("directions");
@@ -42,6 +45,7 @@ export function SessionLogistics({ status, startsAt, endsAt, serverNow, destinat
   const live = directionsVisible(status, endsAt, now);
   const endedHidden = DIRECTIONS_STATUSES.includes(status) && hasEnded(endsAt, now);
   const url = live && destination ? googleDirectionsUrl({ lat: destination.lat, lng: destination.lng }) : null;
+  const navHref = live && destination ? racemakingNavigateHref(sessionId) : null;
   return (
     <>
       {countdownApplies(status) && <Countdown startsAt={startsAt} endsAt={endsAt} now={now} />}
@@ -52,9 +56,27 @@ export function SessionLogistics({ status, startsAt, endsAt, serverNow, destinat
           {url && destination ? (
             <>
               <p className="text-sm text-ash">{t(destination.source === "meeting_point" ? "sourceMeetingPoint" : "sourceVenue")}</p>
-              <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg tracking-wide text-signal">
-                {t("open")}<span className="sr-only"> {t("newTab")}</span>
-              </a>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                {navHref && (
+                  <Link
+                    href={navHref}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 border border-signal bg-signal px-5 font-display text-lg tracking-wider text-obsidian hover:bg-signal/90"
+                  >
+                    <Navigation size={18} aria-hidden />
+                    <span>{t("navigateWithRacemaking")}</span>
+                  </Link>
+                )}
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 border border-line bg-graphite px-4 font-display text-lg tracking-wide text-bone hover:border-signal"
+                >
+                  <ExternalLink size={16} aria-hidden />
+                  <span>{t("open")}</span>
+                  <span className="sr-only"> {t("newTab")}</span>
+                </a>
+              </div>
               <p role="note" className="text-xs text-ash">{t("privacy")}</p>
             </>
           ) : <p role="note" className="border border-line p-3 text-sm text-ash">{t("noDestination")}</p>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleDirectionsUrl, resolveDestination } from "./directionsUrl";
+import { googleDirectionsUrl, racemakingNavigateHref, resolveDestination } from "./directionsUrl";
 
 describe("googleDirectionsUrl", () => {
   it("builds a documented Google Maps directions link with only a destination", () => {
@@ -22,6 +22,22 @@ describe("googleDirectionsUrl", () => {
     ["NaN latitude", { lat: Number.NaN, lng: 106 }], ["infinite longitude", { lat: -6, lng: Infinity }], ["latitude out of range", { lat: 91, lng: 106 }],
     ["longitude out of range", { lat: -6, lng: -181 }], ["null", null], ["undefined", undefined],
   ])("returns null for %s", (_n, p) => expect(googleDirectionsUrl(p as never)).toBeNull());
+});
+
+describe("racemakingNavigateHref", () => {
+  it("builds a coordinate-free /navigate?session=<uuid> URL", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const href = racemakingNavigateHref(id);
+    expect(href).toBe(`/navigate?session=${id}`);
+    const u = new URL(href!, "https://racemaking.example");
+    expect([...u.searchParams.keys()]).toEqual(["session"]);
+    expect(u.searchParams.has("lat")).toBe(false);
+    expect(u.searchParams.has("lng")).toBe(false);
+  });
+  it.each([["empty", ""], ["non-uuid", "not-a-uuid"], ["coords attempt", "-6.5,106.85"], ["null", null], ["undefined", undefined]])(
+    "returns null for invalid session id (%s)",
+    (_label, bad) => expect(racemakingNavigateHref(bad)).toBeNull(),
+  );
 });
 
 describe("resolveDestination", () => {

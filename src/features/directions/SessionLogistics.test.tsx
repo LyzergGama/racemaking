@@ -21,11 +21,14 @@ const meeting: LogisticsDestination = { lat: -6.5, lng: 106.85, source: "meeting
 const venue: LogisticsDestination = { lat: -6.6, lng: 106.9, source: "venue" };
 const route: LogisticsRoute = { title: "Puncak loop", distanceM: 42_000, coordinates: [[106.8, -6.5], [106.9, -6.6]] };
 
+const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+
 type P = Parameters<typeof SessionLogistics>[0];
-const base: P = { status: "open", startsAt: START, endsAt: END, serverNow: t(START) - 3600_000, destination: meeting, hasRoute: true, route, provider };
+const base: P = { sessionId: SESSION_ID, status: "open", startsAt: START, endsAt: END, serverNow: t(START) - 3600_000, destination: meeting, hasRoute: true, route, provider };
 const el = (over: Partial<P> = {}) => <NextIntlClientProvider locale="id" messages={messages}><SessionLogistics {...base} {...over} /></NextIntlClientProvider>;
 const show = (over: Partial<P> = {}) => render(el(over));
 const link = () => screen.queryByRole("link", { name: /Buka arah di Google Maps/ });
+const navLink = () => screen.queryByRole("link", { name: /NAVIGATE WITH RACEMAKING/ });
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 let geolocation: Mock<() => object>;
@@ -62,18 +65,21 @@ describe("countdown", () => {
     expect(screen.queryByRole("timer")).toBeNull();
     expect(screen.getByText(/Waktu mulai terjadwal sudah tiba/)).toBeTruthy();
     expect(link()).toBeTruthy(); // directions are unaffected
+    expect(navLink()).toBeTruthy();
   });
   it("an invalid schedule hides the countdown only: directions and route stay", () => {
     show({ startsAt: "2026-12-20T09:00:00Z", endsAt: END, serverNow: t(END) - 3600_000 });
     expect(screen.queryByRole("timer")).toBeNull();
     expect(screen.queryByText("Mulai dalam")).toBeNull();
     expect(link()).toBeTruthy();
+    expect(navLink()).toBeTruthy();
     expect(screen.getByTestId("route-map")).toBeTruthy();
   });
   it("an unreadable start also hides the countdown only", () => {
     show({ startsAt: "garbage" });
     expect(screen.queryByRole("timer")).toBeNull();
     expect(link()).toBeTruthy();
+    expect(navLink()).toBeTruthy();
   });
   it.each(STATUSES.map((s) => [s]))("%s: countdown only before the session runs", (s: SessionStatus) => {
     show({ status: s });
@@ -85,14 +91,26 @@ describe("directions gate", () => {
   it.each(STATUSES.map((s) => [s]))("%s", (s: SessionStatus) => {
     show({ status: s });
     expect(!!link()).toBe(s === "open" || s === "full" || s === "in_progress");
+    expect(!!navLink()).toBe(s === "open" || s === "full" || s === "in_progress");
     expect(!!screen.queryByTestId("route-map")).toBe(s === "open" || s === "full" || s === "in_progress");
   });
   it("published tells the organizer when directions will appear", () => {
     show({ status: "published" });
     expect(screen.getByText(/Arah dan rute privat tersedia saat sesi dibuka/)).toBeTruthy();
   });
-  it("opens a Google Maps directions link for the destination, safely, in a new tab", () => {
+  it("renders NAVIGATE WITH RACEMAKING as the primary Signal Orange link with zero coordinates in URL, plus Google Maps fallback", () => {
     show();
+    const nav = navLink() as HTMLAnchorElement;
+    expect(nav).toBeTruthy();
+    const navUrl = new URL(nav.href);
+    expect(navUrl.pathname).toBe("/navigate");
+    expect(navUrl.searchParams.get("session")).toBe(SESSION_ID);
+    expect([...navUrl.searchParams.keys()]).toEqual(["session"]);
+    // Never place precise coordinates in the internal /navigate URL
+    expect(nav.href).not.toContain("-6.5");
+    expect(nav.href).not.toContain("106.85");
+    expect(nav.className).toContain("bg-signal");
+
     const a = link() as HTMLAnchorElement;
     const u = new URL(a.href);
     expect(u.origin + u.pathname).toBe("https://www.google.com/maps/dir/");
@@ -100,16 +118,21 @@ describe("directions gate", () => {
     expect(u.searchParams.has("origin")).toBe(false);
     expect(a.target).toBe("_blank");
     expect(a.rel).toContain("noopener"); expect(a.rel).toContain("noreferrer");
+    expect(a.className).not.toContain("bg-signal");
     expect(screen.getByText(/titik temu presisi sesi ini/)).toBeTruthy();
   });
-  it("a venue-only session points at the approved venue and says so", () => {
+  it("a venue-only session points at the approved venue and offers built-in navigation without coordinates in URL", () => {
     show({ destination: venue });
+    const nav = navLink() as HTMLAnchorElement;
+    expect(new URL(nav.href).pathname + new URL(nav.href).search).toBe(`/navigate?session=${SESSION_ID}`);
+    expect(nav.href).not.toContain("-6.6");
     expect(new URL((link() as HTMLAnchorElement).href).searchParams.get("destination")).toBe("-6.6,106.9");
     expect(screen.getByText(/venue terverifikasi sesi ini/)).toBeTruthy();
   });
   it("no destination: no link, a plain explanation", () => {
     show({ destination: null });
     expect(link()).toBeNull();
+    expect(navLink()).toBeNull();
     expect(screen.getByText(/Belum ada titik tujuan/)).toBeTruthy();
   });
   it("a linked route that failed to load is reported, not silently dropped", () => {
@@ -128,16 +151,16 @@ describe("directions gate", () => {
 });
 
 describe("expiry at ends_at", () => {
-  it("hides directions and the route the moment the server-based clock reaches ends_at, with the tab left open", () => {
+  it("hides directions, built-in nav button, and route the moment the server-based clock reaches ends_at, with the tab left open", () => {
     show({ status: "in_progress", serverNow: t(END) - 2000 });
-    expect(link()).toBeTruthy(); expect(screen.getByTestId("route-map")).toBeTruthy();
+    expect(link()).toBeTruthy(); expect(navLink()).toBeTruthy(); expect(screen.getByTestId("route-map")).toBeTruthy();
     advance(2500);
-    expect(link()).toBeNull(); expect(screen.queryByTestId("route-map")).toBeNull();
+    expect(link()).toBeNull(); expect(navLink()).toBeNull(); expect(screen.queryByTestId("route-map")).toBeNull();
     expect(screen.getByText(/disembunyikan karena jadwal sesi sudah berakhir/)).toBeTruthy();
   });
   it("is hidden from the first render when the server clock is already past ends_at", () => {
     show({ status: "open", serverNow: t(END) + 1000 });
-    expect(link()).toBeNull(); expect(screen.queryByTestId("route-map")).toBeNull();
+    expect(link()).toBeNull(); expect(navLink()).toBeNull(); expect(screen.queryByTestId("route-map")).toBeNull();
     expect(screen.getByText(/disembunyikan karena jadwal sesi sudah berakhir/)).toBeTruthy();
   });
   it("uses the server clock: a device clock that is far behind does not keep directions alive", () => {
@@ -145,10 +168,12 @@ describe("expiry at ends_at", () => {
     show({ status: "open", serverNow: t(END) - 1000 });
     advance(1500);
     expect(link()).toBeNull();
+    expect(navLink()).toBeNull();
   });
   it("a terminal status never shows directions, ended or not", () => {
     show({ status: "completed", serverNow: t(END) + 1000 });
     expect(link()).toBeNull();
+    expect(navLink()).toBeNull();
     expect(screen.queryByText(/disembunyikan karena jadwal sesi sudah berakhir/)).toBeNull();
   });
 });

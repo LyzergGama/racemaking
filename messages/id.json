@@ -1133,11 +1133,12 @@
   },
   "directions": {
     "title": "Arah ke lokasi",
+    "navigateWithRacemaking": "NAVIGATE WITH RACEMAKING",
     "open": "Buka arah di Google Maps",
     "newTab": "(tab baru)",
     "sourceMeetingPoint": "Tujuan: titik temu presisi sesi ini.",
     "sourceVenue": "Tujuan: venue terverifikasi sesi ini.",
-    "privacy": "Tautan membuka Google Maps di tab baru dan mengirim koordinat tujuan ke Google. Titik awal ditentukan Google Maps dari perangkatmu; tautan ini tidak membaca lokasimu. Jangan bagikan tautan ini.",
+    "privacy": "Navigasi RaceMAKING memuat tujuan sesi dari server tanpa koordinat di URL dan hanya mengaktifkan GPS saat kamu memulainya. Google Maps membuka tab baru dan mengirim koordinat tujuan ke Google. Jangan bagikan tautan ini.",
     "noDestination": "Belum ada titik tujuan yang bisa dipakai untuk arah.",
     "notYet": "Arah dan rute privat tersedia saat sesi dibuka, penuh, atau berlangsung.",
     "hiddenEnded": "Arah dan rute privat disembunyikan karena jadwal sesi sudah berakhir.",
@@ -1456,6 +1457,7 @@
     "arrivedTitle": "TIBA DI TUJUAN",
     "doneAction": "SELESAI",
     "gps": {
+      "idle": "GPS belum aktif",
       "locked": "GPS ±{acc} m",
       "weak": "GPS lemah ±{acc} m",
       "acquiring": "Mencari GPS…",
@@ -1467,6 +1469,42 @@
       "insecureHint": "Navigasi GPS hanya berjalan melalui koneksi aman HTTPS atau localhost.",
       "lost": "Sinyal GPS terputus",
       "lostHint": "Menunggu pemulihan sinyal satelit di area terbuka."
+    },
+    "session": {
+      "badgeMeetingPoint": "TUJUAN SESI · TITIK TEMU PRESISI",
+      "badgeVenue": "TUJUAN SESI · VENUE TERVERIFIKASI",
+      "backToSession": "Kembali ke sesi",
+      "readyHint": "Tujuan sesi sudah dimuat dari server tanpa koordinat di URL. GPS belum aktif — tekan tombol di bawah untuk mengaktifkan GPS perangkat dan menghitung rute.",
+      "activateGpsAction": "AKTIFKAN GPS & HITUNG RUTE",
+      "activateGpsShort": "Aktifkan GPS",
+      "signInAction": "Masuk",
+      "dismissError": "Gunakan navigasi bebas",
+      "err": {
+        "unauthenticated": {
+          "title": "Masuk untuk membuka navigasi sesi",
+          "body": "Tujuan sesi bersifat terbatas. Masuk terlebih dahulu untuk memuat lokasi sesi yang kamu ikuti."
+        },
+        "unauthorized": {
+          "title": "Akses tujuan sesi tidak tersedia",
+          "body": "Titik temu presisi dan arah sesi hanya tersedia untuk organizer atau peserta aktif pada sesi yang masih dibuka atau berlangsung."
+        },
+        "expired": {
+          "title": "Akses tujuan sesi sudah berakhir",
+          "body": "Jadwal sesi sudah berakhir. Koordinat tujuan privat tidak lagi tersedia."
+        },
+        "unavailable": {
+          "title": "Navigasi sesi belum atau tidak lagi tersedia",
+          "body": "Navigasi sesi hanya tersedia saat sesi berstatus dibuka, penuh, atau sedang berlangsung."
+        },
+        "missing_destination": {
+          "title": "Tujuan sesi belum tersedia",
+          "body": "Sesi ini belum memiliki titik temu presisi atau koordinat venue terverifikasi."
+        },
+        "load_failed": {
+          "title": "Tujuan sesi gagal dimuat",
+          "body": "Terjadi gangguan saat memuat lokasi sesi dari server. Coba muat ulang halaman."
+        }
+      }
     },
     "err": {
       "routingNotConfigured": "Layanan perhitungan rute belum dikonfigurasi di server.",

@@ -499,4 +499,220 @@ describe("NavigationScreen UI integration & acceptance regression suite", () => 
     // Original active route instruction stays intact!
     expect(screen.getByTestId("nav-maneuver-instruction").textContent).toContain("Belok kiri ke Jl. MH Thamrin");
   });
+
+  it("preloads authorized session destination without auto-activating GPS until user explicitly starts, then routes and navigates", async () => {
+    const user = userEvent.setup();
+    let gpsCb: NavigationGpsCallbacks | null = null;
+    const gpsStarter = vi.fn((cb: NavigationGpsCallbacks): NavigationGpsHandle => {
+      gpsCb = cb;
+      return { stop: vi.fn() };
+    });
+    const calculateRoute = vi.fn(async (req: Parameters<NavigationApiClient["calculateRoute"]>[0]) => ({
+      ok: true as const,
+      data: { ...ROUTE_A, profile: req.profile, avoidTolls: req.avoidTolls },
+    }));
+    const apiClient: NavigationApiClient = {
+      searchDestinations: vi.fn(async () => ({ ok: true as const, data: [] })),
+      calculateRoute,
+    };
+    const wakeLockRequester = vi.fn(
+      async (): Promise<NavigationWakeLockHandle> => ({
+        supported: true,
+        active: true,
+        release: vi.fn(async () => undefined),
+      }),
+    );
+
+    const sessionTarget = {
+      sessionId: "11111111-1111-4111-8111-111111111111",
+      role: "participant" as const,
+      sessionTitle: "Sentul Track Session",
+      backHref: "/sessions/joined/11111111-1111-4111-8111-111111111111",
+      endsAt: "2099-01-01T00:00:00Z",
+      serverNow: Date.parse("2026-12-30T10:00:00Z"),
+      source: "venue" as const,
+      defaultVehicleMode: "car" as const,
+      destination: {
+        label: "Sirkuit Internasional Sentul · Sentul Track Session",
+        lat: -6.53,
+        lng: 106.855,
+        source: "session_venue",
+      },
+    };
+
+    wrap(
+      <NavigationScreen
+        provider={null}
+        initialSessionTarget={sessionTarget}
+        apiClient={apiClient}
+        gpsStarter={gpsStarter}
+        wakeLockRequester={wakeLockRequester}
+      />,
+    );
+
+    // 1. Preloaded destination shown, GPS MUST NOT be automatically activated, route MUST NOT be requested, Wake Lock MUST NOT be acquired
+    expect(screen.getByText(/TUJUAN SESI · VENUE TERVERIFIKASI/i)).toBeTruthy();
+    expect(screen.getByText("Sirkuit Internasional Sentul · Sentul Track Session")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Kembali ke sesi/i }).getAttribute("href")).toBe(sessionTarget.backHref);
+    expect(gpsStarter).not.toHaveBeenCalled();
+    expect(calculateRoute).not.toHaveBeenCalled();
+    expect(wakeLockRequester).not.toHaveBeenCalled();
+
+    // Switching mode before activating GPS must NOT activate GPS or request routes
+    await user.click(screen.getByRole("button", { name: /^Motor$/i }));
+    expect(gpsStarter).not.toHaveBeenCalled();
+    expect(calculateRoute).not.toHaveBeenCalled();
+
+    // 2. User explicitly clicks "AKTIFKAN GPS & HITUNG RUTE" -> GPS activates
+    await user.click(screen.getByRole("button", { name: /AKTIFKAN GPS & HITUNG RUTE/i }));
+    expect(gpsStarter).toHaveBeenCalledTimes(1);
+    expect(wakeLockRequester).not.toHaveBeenCalled();
+
+    // 3. First GPS fix triggers route calculation to exact preloaded session coordinates
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.85, -6.535, 1000), "locked");
+    });
+    await waitFor(() => {
+      expect(calculateRoute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          origin: { lat: -6.535, lng: 106.85 },
+          destination: { lat: -6.53, lng: 106.855 },
+          profile: "motorcycle",
+          avoidTolls: true,
+        }),
+        expect.any(AbortSignal),
+      );
+    });
+
+    // 4. Active turn-by-turn guidance ONLY starts after user explicitly clicks MULAI NAVIGASI
+    await user.click(await screen.findByRole("button", { name: /MULAI NAVIGASI/i }));
+    expect(wakeLockRequester).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("nav-maneuver-instruction").textContent).toContain("Belok kiri ke Jl. MH Thamrin");
+  });
+
+  it("handles GPS permission denial cleanly after explicit start on a preloaded session", async () => {
+    const user = userEvent.setup();
+    const gpsStarter = vi.fn((cb: NavigationGpsCallbacks): NavigationGpsHandle => {
+      cb.onSignalError("denied");
+      return { stop: vi.fn() };
+    });
+    const apiClient: NavigationApiClient = {
+      searchDestinations: vi.fn(async () => ({ ok: true as const, data: [] })),
+      calculateRoute: vi.fn(async () => ({ ok: true as const, data: ROUTE_A })),
+    };
+
+    wrap(
+      <NavigationScreen
+        provider={null}
+        initialSessionTarget={{
+          sessionId: "11111111-1111-4111-8111-111111111111",
+          role: "organizer",
+          sessionTitle: "Morning Convoy",
+          backHref: "/sessions/11111111-1111-4111-8111-111111111111",
+          endsAt: "2099-01-01T00:00:00Z",
+          serverNow: Date.parse("2026-12-30T10:00:00Z"),
+          source: "meeting_point",
+          destination: {
+            label: "Morning Convoy · Rest Area KM 38",
+            lat: -6.535,
+            lng: 106.85,
+            source: "session_meeting_point",
+          },
+        }}
+        apiClient={apiClient}
+        gpsStarter={gpsStarter}
+      />,
+    );
+
+    expect(gpsStarter).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /AKTIFKAN GPS & HITUNG RUTE/i }));
+    expect(gpsStarter).toHaveBeenCalledTimes(1);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/Izin GPS ditolak/i);
+    expect(screen.getAllByRole("button", { name: /Coba lagi GPS/i }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows fail-closed session access errors without activating GPS or leaking coordinates", () => {
+    const gpsStarter = vi.fn();
+    const apiClient: NavigationApiClient = {
+      searchDestinations: vi.fn(async () => ({ ok: true as const, data: [] })),
+      calculateRoute: vi.fn(async () => ({ ok: true as const, data: ROUTE_A })),
+    };
+
+    const { rerender } = wrap(
+      <NavigationScreen
+        provider={null}
+        initialSessionError={{ reason: "unauthorized" }}
+        apiClient={apiClient}
+        gpsStarter={gpsStarter}
+      />,
+    );
+    expect(gpsStarter).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/Akses tujuan sesi tidak tersedia/i);
+    expect(screen.queryByRole("link", { name: /Kembali ke sesi/i })).toBeNull();
+
+    rerender(
+      <NextIntlClientProvider locale="id" messages={messages}>
+        <NavigationScreen
+          key="missing"
+          provider={null}
+          initialSessionError={{
+            reason: "missing_destination",
+            backHref: "/sessions/11111111-1111-4111-8111-111111111111",
+          }}
+          apiClient={apiClient}
+          gpsStarter={gpsStarter}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(gpsStarter).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/Tujuan sesi belum tersedia/i);
+    expect(screen.getByRole("link", { name: /Kembali ke sesi/i })).toBeTruthy();
+  });
+
+  it("drops preloaded private session destination immediately when ends_at passes on the server clock", () => {
+    vi.useFakeTimers();
+    try {
+      const gpsStarter = vi.fn();
+      const apiClient: NavigationApiClient = {
+        searchDestinations: vi.fn(async () => ({ ok: true as const, data: [] })),
+        calculateRoute: vi.fn(async () => ({ ok: true as const, data: ROUTE_A })),
+      };
+      const endsAt = "2026-12-30T10:00:05Z";
+      const serverNow = Date.parse("2026-12-30T10:00:03Z");
+
+      wrap(
+        <NavigationScreen
+          provider={null}
+          initialSessionTarget={{
+            sessionId: "11111111-1111-4111-8111-111111111111",
+            role: "participant",
+            sessionTitle: "Private Night Meet",
+            backHref: "/sessions/joined/11111111-1111-4111-8111-111111111111",
+            endsAt,
+            serverNow,
+            source: "meeting_point",
+            destination: {
+              label: "Private Night Meet",
+              lat: -6.535,
+              lng: 106.85,
+              source: "session_meeting_point",
+            },
+          }}
+          apiClient={apiClient}
+          gpsStarter={gpsStarter}
+        />,
+      );
+
+      expect(screen.getByText("Private Night Meet")).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.queryByText("Private Night Meet")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toMatch(/Akses tujuan sesi sudah berakhir/i);
+      expect(gpsStarter).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
