@@ -6,5 +6,10 @@ const noStore = [{ key: "Cache-Control", value: "private, no-store, max-age=0" }
 export default withNextIntl({
   devIndicators: false,
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
-  async headers() { return ["/sessions", "/sessions/:path*", "/create"].map((source) => ({ source, headers: noStore })); },
+  async headers() {
+    return ["/sessions", "/sessions/:path*", "/create", "/navigate", "/api/navigation/:path*"].map((source) => ({
+      source,
+      headers: noStore,
+    }));
+  },
 });

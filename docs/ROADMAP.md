@@ -3,8 +3,8 @@
 **Product:** RaceMAKING by DeadLast.ltd
 **Tagline:** FIND YOUR OPPONENT.
 **Market:** Indonesia
-**Last updated:** 29 December 2026
-**Main baseline:** `957e0d7` (PR #13 merged)
+**Last updated:** 30 December 2026
+**Main baseline:** `41de05e` (PR #15 merged)
 
 This document is the authoritative project roadmap. It distinguishes completed work, current remediation, planned product systems, infrastructure and launch readiness. Implementation details and binding architectural decisions belong in the corresponding Architecture Decision Records (ADRs).
 
@@ -23,6 +23,7 @@ It is **not** a dating application, general social-media platform or racing game
 ### Primary navigation
 
 - MAP
+- NAVIGATE (`/navigate` — standalone everyday GPS navigation)
 - SESSIONS
 - CREATE
 - CHATS
@@ -65,9 +66,10 @@ There is no `touring` session type.
 | Arrival verification and start gates | Complete |
 | Strict participant private-access expiry | Complete (merged in PR #12, `0becbdf`; not yet applied to hosted Supabase) |
 | Phase 7 nearby discovery (100 km fixed radius) | Complete (M7-0–M7-5 merged in PR #13, `957e0d7`; M7-6 cutover deferred; not yet applied to hosted Supabase) |
-| Phase 8 RACE session and lap timing | Specification in review (M8-0: ADR 0019; M8-1–M8-5 planned, not implemented) |
+| Phase 8 RACE session and lap timing | Complete (M8-0–M8-5 merged in PRs #14–#15, `41de05e`; real-device field validation & hosted migrations remain separate gates) |
+| Standalone In-App GPS Navigation (`/navigate`) | IMPLEMENTED (on `feat/in-app-gps-navigation`, [ADR 0020](adr/0020-in-app-gps-navigation.md); awaiting review/merge, server routing/geocoding env config, and real-device road validation) |
 | Vercel deployment | Deployed |
-| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8 work) |
+| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8/navigation work) |
 | Public launch readiness | Not ready |
 
 A feature marked complete below refers to the implementation milestone. It does not imply that the entire product is ready for public launch.
@@ -461,7 +463,7 @@ The web application remains the primary development target.
 Deployment does not mean public-launch readiness.
 
 ### Security and abuse prevention
-- Replace the current no-op rate limiter with a real implementation (Q7, ADR 0009 D8), including edge/gateway or database-level protection for direct PostgREST RPC calls such as `sessions_nearby` and planned Phase 8 timing RPCs like `submit_lap_attempt` (a Next.js-only limiter can be bypassed; see ADR 0018, ADR 0019).
+- Replace the current no-op rate limiter with a real distributed implementation (Q7, ADR 0009 D8), covering both Next.js API routes (including `/api/navigation/route` and `/api/navigation/search` per ADR 0020, which currently pair `NoopRateLimiter` with a per-instance in-memory burst guard only) and edge/gateway or database-level protection for direct PostgREST RPC calls such as `sessions_nearby` and Phase 8 timing RPCs like `submit_lap_attempt` (a Next.js-only limiter can be bypassed for PostgREST; see ADR 0018, ADR 0019).
 - Enforce rate-limit policies.
 - Review authentication and signup protections.
 - Verify RLS policies and RPC permissions.
@@ -469,7 +471,7 @@ Deployment does not mean public-launch readiness.
 
 ### Location privacy
 - Resolve sparse-area location privacy decision Q3 in ADR 0009 (D7).
-- Audit production infrastructure (Supabase API gateway/Kong, PostgREST, PostgreSQL `log_statement` and `log_min_duration_statement` slow-query parameter logging, reverse proxies, CDN/WAF, and APM) to confirm request bodies and SQL parameters carrying exact user GPS coordinates to `sessions_nearby` (ADR 0018) and Phase 8 timing RPCs such as `submit_lap_attempt` (ADR 0019) are never logged or retained.
+- Audit production infrastructure (Supabase API gateway/Kong, PostgREST, PostgreSQL `log_statement` and `log_min_duration_statement` slow-query parameter logging, reverse proxies, CDN/WAF, and APM) to confirm request bodies and SQL parameters carrying exact user GPS coordinates to `sessions_nearby` (ADR 0018), Phase 8 timing RPCs such as `submit_lap_attempt` (ADR 0019), and standalone navigation endpoints `/api/navigation/route` and `/api/navigation/search` (ADR 0020) are never logged or retained.
 - Revalidate public and private location projections.
 - Ensure the 100 km discovery radius does not weaken precise-location protections.
 
