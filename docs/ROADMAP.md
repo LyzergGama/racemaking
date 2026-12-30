@@ -4,7 +4,7 @@
 **Tagline:** FIND YOUR OPPONENT.
 **Market:** Indonesia
 **Last updated:** 30 December 2026
-**Main baseline:** `41de05e` (PR #15 merged)
+**Main baseline:** `50a5232` (PRs #15–#19 merged)
 
 This document is the authoritative project roadmap. It distinguishes completed work, current remediation, planned product systems, infrastructure and launch readiness. Implementation details and binding architectural decisions belong in the corresponding Architecture Decision Records (ADRs).
 
@@ -67,9 +67,11 @@ There is no `touring` session type.
 | Strict participant private-access expiry | Complete (merged in PR #12, `0becbdf`; not yet applied to hosted Supabase) |
 | Phase 7 nearby discovery (100 km fixed radius) | Complete (M7-0–M7-5 merged in PR #13, `957e0d7`; M7-6 cutover deferred; not yet applied to hosted Supabase) |
 | Phase 8 RACE session and lap timing | Complete (M8-0–M8-5 merged in PRs #14–#15, `41de05e`; real-device field validation & hosted migrations remain separate gates) |
-| Standalone In-App GPS Navigation (`/navigate`) | IMPLEMENTED (on `feat/in-app-gps-navigation`, [ADR 0020](adr/0020-in-app-gps-navigation.md); awaiting review/merge, server routing/geocoding env config, and real-device road validation) |
+| Standalone In-App GPS Navigation (`/navigate`) & Session Built-In Navigation | Complete (merged in PRs #17–#18, [ADR 0020](adr/0020-in-app-gps-navigation.md); server routing/geocoding env config and real-device road validation remain external gates) |
+| M9 — Fluid Mobile UI | Complete (merged in PR #19, `50a5232`) |
+| M10 — Global Place Search & Map Discovery | IMPLEMENTED (on `feat/m10-global-place-search`, [ADR 0021](adr/0021-global-place-search.md); MapTiler primary + Photon fallback, global search with Indonesia bias across MAP / CREATE / NAVIGASI / ROUTES; awaiting review/merge and server `MAPTILER_API_KEY` / `PHOTON_BASE_URL` config) |
 | Vercel deployment | Deployed |
-| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8/navigation work) |
+| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8/M9/M10 work) |
 | Public launch readiness | Not ready |
 
 A feature marked complete below refers to the implementation milestone. It does not imply that the entire product is ready for public launch.

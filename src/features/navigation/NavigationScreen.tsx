@@ -23,9 +23,13 @@ import {
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useAppShellState } from "@/components/AppShellState";
 import { useSwipeDownDismiss } from "@/components/BottomSheet";
 import { cn } from "@/lib/cn";
 import { hasEnded } from "@/features/directions/access";
+import type { PlaceSearchFetcher } from "@/features/search/client";
+import type { PlaceSearchErrorCode } from "@/features/search/types";
+import { usePlaceSearch } from "@/features/search/usePlaceSearch";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import type { MapStatus } from "@/features/map/discovery/mapStatus";
 import { createNavigationApiClient, type NavigationApiClient } from "./client";
@@ -118,12 +122,20 @@ export function NavigationScreen({
   const t = useTranslations("navigation");
   const tMap = useTranslations("map");
   const searchInputId = useId();
+  const searchListboxId = `${searchInputId}-listbox`;
+  const shellStore = useAppShellState();
   const client = useMemo(() => apiClient ?? createNavigationApiClient(), [apiClient]);
+
+  // Consume optional public searched place handed off in memory from /map ("Navigasi ke sini") — never via URL coords.
+  const [initialHandedOffPlace] = useState<NavigationDestination | null>(() =>
+    initialSessionTarget || initialSessionError ? null : shellStore.consumePendingNavPlace(),
+  );
 
   // When launched from a session (?session=<uuid>), never automatically activate GPS or start navigation.
   const hasInitialSessionContext = Boolean(initialSessionTarget || initialSessionError);
   const initialVehicleMode: VehicleMode = initialSessionTarget?.defaultVehicleMode ?? "motorcycle";
   const initialAvoidTolls = initialVehicleMode !== "car";
+  const initialDest = initialSessionTarget?.destination ?? initialHandedOffPlace ?? null;
 
   // Preloaded session destination context (server-authorized, never placed in URL)
   const [activeSessionTarget, setActiveSessionTarget] = useState<SessionNavigationTarget | null>(
@@ -132,12 +144,10 @@ export function NavigationScreen({
   const [sessionError, setSessionError] = useState<SessionNavigationError | null>(initialSessionError);
 
   // Core navigation state
-  const [phase, setPhase] = useState<NavigationPhase>(initialSessionTarget ? "preview" : "idle");
+  const [phase, setPhase] = useState<NavigationPhase>(initialDest ? "preview" : "idle");
   const [vehicleMode, setVehicleMode] = useState<VehicleMode>(initialVehicleMode);
   const [avoidTolls, setAvoidTolls] = useState(initialAvoidTolls);
-  const [destination, setDestination] = useState<NavigationDestination | null>(
-    initialSessionTarget?.destination ?? null,
-  );
+  const [destination, setDestination] = useState<NavigationDestination | null>(initialDest);
   const [route, setRoute] = useState<NavigationRoute | null>(null);
   const [progress, setProgress] = useState<NavigationProgress | null>(null);
 
@@ -147,12 +157,43 @@ export function NavigationScreen({
   const [position, setPosition] = useState<LivePosition | null>(null);
   const [gpsAttempt, setGpsAttempt] = useState(0);
 
-  // Search state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<NavigationDestination[]>([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<NavigationErrorCode | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Shared global place search hook backed by NavigationApiClient (MapTiler primary -> Photon fallback)
+  const navSearchFetcher = useMemo<PlaceSearchFetcher>(
+    () => async (req, signal) => {
+      const res = await client.searchDestinations(req, signal);
+      if (!res.ok) {
+        const code: PlaceSearchErrorCode =
+          res.code === "geocoder_not_configured" ||
+          res.code === "rate_limited" ||
+          res.code === "network_error" ||
+          res.code === "invalid_request"
+            ? res.code
+            : "provider_unavailable";
+        return { ok: false, code };
+      }
+      const first = res.data[0];
+      return {
+        ok: true,
+        data: {
+          results: res.data,
+          provider: first?.source,
+          attribution: first?.attribution,
+        },
+      };
+    },
+    [client],
+  );
+  const navProximity = useMemo(
+    () => (position ? { lat: position.lat, lng: position.lng } : null),
+    [position],
+  );
+  const search = usePlaceSearch({
+    proximity: navProximity,
+    limit: 6,
+    debounceMs: 300,
+    enabled: phase === "idle",
+    fetcher: navSearchFetcher,
+  });
 
   // Route, reroute, connectivity & lifecycle status
   const [routeLoading, setRouteLoading] = useState(false);
@@ -173,8 +214,8 @@ export function NavigationScreen({
 
   // Mutable refs for asynchronous GPS & network callbacks
   const trackerRef = useRef<NavigationTracker | null>(null);
-  const phaseRef = useRef<NavigationPhase>(initialSessionTarget ? "preview" : "idle");
-  const destinationRef = useRef<NavigationDestination | null>(initialSessionTarget?.destination ?? null);
+  const phaseRef = useRef<NavigationPhase>(initialDest ? "preview" : "idle");
+  const destinationRef = useRef<NavigationDestination | null>(initialDest);
   const routeRef = useRef<NavigationRoute | null>(null);
   const positionRef = useRef<LivePosition | null>(null);
   const vehicleModeRef = useRef<VehicleMode>(initialVehicleMode);
@@ -190,8 +231,6 @@ export function NavigationScreen({
   const rerouteReqSeqRef = useRef(0);
   const lastFixReceivedAtRef = useRef<number | null>(null);
   const tabHiddenRef = useRef(false);
-  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchAbortRef = useRef<AbortController | null>(null);
   const routeAbortRef = useRef<AbortController | null>(null);
   const rerouteAbortRef = useRef<AbortController | null>(null);
   const wakeLockRef = useRef<NavigationWakeLockHandle | null>(null);
@@ -208,13 +247,6 @@ export function NavigationScreen({
     reroutePausedRef.current = reroutePaused;
     isOfflineRef.current = isOffline;
   });
-
-  const clearSearchDebounce = useCallback(() => {
-    if (searchDebounceRef.current !== null) {
-      clearTimeout(searchDebounceRef.current);
-      searchDebounceRef.current = null;
-    }
-  }, []);
 
   const releaseWakeLock = useCallback(async () => {
     const handle = wakeLockRef.current;
@@ -250,15 +282,13 @@ export function NavigationScreen({
   // Ensure wake lock, timers, and in-flight requests clean up on unmount
   useEffect(() => {
     return () => {
-      clearSearchDebounce();
-      searchAbortRef.current?.abort();
       routeAbortRef.current?.abort();
       rerouteAbortRef.current?.abort();
       const handle = wakeLockRef.current;
       wakeLockRef.current = null;
       if (handle) void handle.release();
     };
-  }, [clearSearchDebounce]);
+  }, []);
 
   // Calculate route for preview mode (strictly sequenced so stale responses cannot overwrite newer requests)
   const requestPreviewRoute = useCallback(
@@ -600,85 +630,9 @@ export function NavigationScreen({
     };
   }, [activeSessionTarget, releaseWakeLock]);
 
-  // Execute destination search (cancels any pending debounce timer to avoid duplicate calls)
-  const runSearch = useCallback(
-    async (rawQuery: string) => {
-      clearSearchDebounce();
-      const q = rawQuery.trim();
-      searchAbortRef.current?.abort();
-      if (q.length < 2) {
-        setSearchResults([]);
-        setSearchLoading(false);
-        setSearchError(null);
-        return;
-      }
-
-      const controller = new AbortController();
-      searchAbortRef.current = controller;
-      setSearchLoading(true);
-      setSearchError(null);
-      setSearchOpen(true);
-
-      try {
-        const pos = positionRef.current;
-        const res = await client.searchDestinations(
-          {
-            query: q,
-            limit: 6,
-            ...(pos ? { proximity: { lat: pos.lat, lng: pos.lng } } : {}),
-          },
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setSearchLoading(false);
-        if (!res.ok) {
-          setSearchResults([]);
-          setSearchError(res.code);
-          return;
-        }
-        setSearchResults(res.data);
-        setSearchError(null);
-      } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
-        setSearchLoading(false);
-        setSearchError("network_error");
-      }
-    },
-    [client, clearSearchDebounce],
-  );
-
-  // Debounced destination search on input changes
-  useEffect(() => {
-    if (phase !== "idle") return;
-    const q = searchQuery.trim();
-    if (q.length < 2) return;
-    clearSearchDebounce();
-    searchDebounceRef.current = setTimeout(() => {
-      searchDebounceRef.current = null;
-      void runSearch(q);
-    }, 300);
-    return clearSearchDebounce;
-  }, [searchQuery, phase, runSearch, clearSearchDebounce]);
-
-  const handleSearchChange = (value: string) => {
-    setSearchQuery(value);
-    if (value.trim().length < 2) {
-      clearSearchDebounce();
-      searchAbortRef.current?.abort();
-      setSearchResults([]);
-      setSearchError(null);
-      setSearchLoading(false);
-      setSearchOpen(false);
-    }
-  };
-
   const selectDestination = useCallback(
     (dest: NavigationDestination) => {
-      clearSearchDebounce();
-      searchAbortRef.current?.abort();
-      setSearchOpen(false);
-      setSearchResults([]);
-      setSearchError(null);
+      search.clear();
       setActiveSessionTarget(null);
       setSessionError(null);
       setDestination(dest);
@@ -697,7 +651,7 @@ export function NavigationScreen({
         void requestPreviewRoute(pos, dest, vehicleModeRef.current, avoidTollsRef.current);
       }
     },
-    [clearSearchDebounce, requestPreviewRoute],
+    [search, requestPreviewRoute],
   );
 
   const handleMapClickDestination = useCallback(
@@ -790,7 +744,7 @@ export function NavigationScreen({
 
   /** Cancel navigation completely and clear route & destination back to idle. */
   const handleCancelNavigation = () => {
-    clearSearchDebounce();
+    search.clear();
     routeReqSeqRef.current += 1;
     rerouteReqSeqRef.current += 1;
     routeAbortRef.current?.abort();
@@ -813,9 +767,6 @@ export function NavigationScreen({
     setReroutePaused(false);
     setResumedFromBgNotice(false);
     setStepsDrawerOpen(false);
-    setSearchQuery("");
-    setSearchResults([]);
-    setSearchOpen(false);
     setPhase("idle");
     phaseRef.current = "idle";
     setFollowing(true);
@@ -845,15 +796,15 @@ export function NavigationScreen({
 
   // Close open navigation overlays on Escape for quick keyboard/mobile dismissal.
   useEffect(() => {
-    if (!stepsDrawerOpen && !searchOpen) return;
+    if (!stepsDrawerOpen && !search.open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (stepsDrawerOpen) setStepsDrawerOpen(false);
-      else if (searchOpen) setSearchOpen(false);
+      else if (search.open) search.setOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stepsDrawerOpen, searchOpen]);
+  }, [stepsDrawerOpen, search]);
 
   const activeStep =
     route && progress ? route.steps[progress.currentStepIndex] ?? route.steps[route.steps.length - 1] : null;
@@ -1065,7 +1016,11 @@ export function NavigationScreen({
             <form
               onSubmit={(ev) => {
                 ev.preventDefault();
-                void runSearch(searchQuery);
+                if (search.open && search.activeIndex >= 0 && search.results[search.activeIndex]) {
+                  selectDestination(search.results[search.activeIndex]);
+                } else {
+                  search.submit();
+                }
               }}
               className="p-3"
             >
@@ -1082,21 +1037,36 @@ export function NavigationScreen({
                   <input
                     id={searchInputId}
                     type="text"
-                    value={searchQuery}
-                    onChange={(ev) => handleSearchChange(ev.target.value)}
+                    value={search.query}
+                    onChange={(ev) => search.setQuery(ev.target.value)}
                     onFocus={() => {
-                      if (searchResults.length > 0 || searchError) setSearchOpen(true);
+                      if (search.results.length > 0 || search.error) search.setOpen(true);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "ArrowDown" && search.results.length > 0) {
+                        ev.preventDefault();
+                        search.setOpen(true);
+                        search.setActiveIndex((search.activeIndex + 1) % search.results.length);
+                      } else if (ev.key === "ArrowUp" && search.results.length > 0) {
+                        ev.preventDefault();
+                        search.setActiveIndex(
+                          search.activeIndex <= 0 ? search.results.length - 1 : search.activeIndex - 1,
+                        );
+                      } else if (ev.key === "Escape" && search.open) {
+                        ev.preventDefault();
+                        search.setOpen(false);
+                      }
                     }}
                     placeholder={t("searchPlaceholder")}
                     autoComplete="off"
-                    className="min-h-11 w-full border border-line bg-obsidian pl-9 pr-9 text-sm text-bone placeholder:text-ash"
+                    className="min-h-11 w-full border border-line bg-obsidian pl-9 pr-9 text-sm text-bone transition-colors placeholder:text-ash focus:border-signal focus:outline-none"
                   />
-                  {searchQuery && (
+                  {search.query && (
                     <button
                       type="button"
-                      onClick={() => handleSearchChange("")}
+                      onClick={search.clear}
                       aria-label={t("clearSearch")}
-                      className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-ash hover:text-bone"
+                      className="rm-press absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center text-ash hover:text-bone"
                     >
                       <X size={16} aria-hidden />
                     </button>
@@ -1104,10 +1074,10 @@ export function NavigationScreen({
                 </div>
                 <button
                   type="submit"
-                  disabled={searchLoading || searchQuery.trim().length < 2}
-                  className="min-h-11 border border-signal bg-signal px-4 font-display text-lg tracking-wide text-obsidian disabled:opacity-40"
+                  disabled={search.loading || search.query.trim().length < 2}
+                  className="rm-press min-h-11 cursor-pointer border border-signal bg-signal px-4 font-display text-lg tracking-wide text-obsidian hover:bg-signal/90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {searchLoading ? t("searchingShort") : t("searchAction")}
+                  {search.loading ? t("searchingShort") : t("searchAction")}
                 </button>
               </div>
 
@@ -1165,41 +1135,75 @@ export function NavigationScreen({
             </form>
 
             {/* Search Dropdown / Results / Error */}
-            {searchOpen && (
-              <div className="border-t border-line bg-obsidian/95">
-                {searchLoading && (
+            {search.open && (
+              <div className="rm-dropdown-in border-t border-line bg-obsidian/95">
+                {search.loading && (
                   <div role="status" className="flex items-center gap-2 px-3 py-3 font-mono text-xs text-ash">
                     <Loader2 size={14} className="animate-spin text-signal" aria-hidden />
                     <span>{t("searching")}</span>
                   </div>
                 )}
 
-                {!searchLoading && searchError && (
-                  <div role="alert" className="p-3 text-xs text-bone">
-                    <p className="font-semibold text-signal">{t(errorKeyForCode(searchError))}</p>
-                    <p className="mt-1 text-ash">{t("coordinateHint")}</p>
+                {!search.loading && search.error && (
+                  <div role="alert" className="space-y-2 p-3 text-xs text-bone">
+                    <p className="font-semibold text-signal">{t(errorKeyForCode(search.error))}</p>
+                    <p className="text-ash">{t("coordinateHint")}</p>
+                    {search.error !== "geocoder_not_configured" && search.error !== "invalid_request" && (
+                      <button
+                        type="button"
+                        onClick={search.retry}
+                        className="rm-press inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-signal bg-graphite px-3 font-mono text-[11px] uppercase tracking-wider text-signal hover:bg-signal hover:text-obsidian"
+                      >
+                        <RefreshCw size={12} aria-hidden />
+                        <span>{tMap("retry")}</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
-                {!searchLoading && !searchError && searchResults.length === 0 && searchQuery.trim().length >= 2 && (
+                {!search.loading && !search.error && search.hasSearched && search.results.length === 0 && search.query.trim().length >= 2 && (
                   <p className="px-3 py-3 text-xs text-ash">{t("searchEmpty")}</p>
                 )}
 
-                {!searchLoading && searchResults.length > 0 && (
-                  <ul aria-label={t("searchResultsLabel")} className="max-h-64 divide-y divide-line overflow-y-auto">
-                    {searchResults.map((item, idx) => (
-                      <li key={`${item.placeId ?? item.label}-${idx}`}>
-                        <button
-                          type="button"
-                          onClick={() => selectDestination(item)}
-                          className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-graphite"
-                        >
-                          <MapPin size={16} className="mt-0.5 shrink-0 text-signal" aria-hidden />
-                          <span className="min-w-0 flex-1 text-sm text-bone">{item.label}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                {!search.loading && search.results.length > 0 && (
+                  <>
+                    <ul
+                      id={searchListboxId}
+                      aria-label={t("searchResultsLabel")}
+                      className="max-h-64 divide-y divide-line overflow-y-auto overscroll-contain"
+                    >
+                      {search.results.map((item, idx) => (
+                        <li key={`${item.placeId ?? item.label}-${idx}`}>
+                          <button
+                            type="button"
+                            onMouseEnter={() => search.setActiveIndex(idx)}
+                            onClick={() => selectDestination(item)}
+                            className={cn(
+                              "rm-press flex min-h-12 w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left transition-colors",
+                              idx === search.activeIndex ? "bg-graphite" : "hover:bg-graphite",
+                            )}
+                          >
+                            <MapPin size={16} className="mt-0.5 shrink-0 text-signal" aria-hidden />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium text-bone">
+                                {item.name ?? item.label}
+                              </span>
+                              {item.subtitle && (
+                                <span className="mt-0.5 block truncate font-mono text-[11px] text-ash">
+                                  {item.subtitle}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {search.attribution && (
+                      <div className="border-t border-line bg-graphite/90 px-3 py-1.5 font-mono text-[10px] text-ash">
+                        {search.attribution}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}

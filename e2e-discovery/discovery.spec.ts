@@ -286,3 +286,55 @@ test("switching tabs away from /map and returning preserves camera zoom without 
   // Returning to /map reused the in-memory GPS origin without invoking getCurrentPosition again
   expect((await geoCounts(page)).getCurrent).toBe(1);
 });
+
+test("global place search on /map is camera-only and NEVER triggers extra GPS or sessions_nearby discovery RPC calls", async ({ page }) => {
+  await stubStyle(page);
+  await stubGeolocation(page, { ok: true, lat: -6.2, lng: 106.82 });
+  const calls: RpcCall[] = [];
+  await mockRpc(page, () => collection([point(ID1, { distance_m: 4200 })]), calls);
+  await page.route("**/api/places/search", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        results: [
+          {
+            name: "Tokyo",
+            subtitle: "Japan",
+            label: "Tokyo, Japan",
+            lat: 35.6762,
+            lng: 139.6503,
+            source: "maptiler",
+            placeId: "city.tokyo",
+            category: "city",
+            countryCode: "jp",
+            bbox: [138.94, 35.53, 139.92, 35.89],
+            attribution: "© MapTiler © OpenStreetMap contributors",
+          },
+        ],
+        provider: "maptiler",
+        fallbackUsed: false,
+        attribution: "© MapTiler © OpenStreetMap contributors",
+      }),
+    }),
+  );
+
+  await page.goto("/map");
+  await expect(page.getByText("4,2 km")).toBeVisible({ timeout: 20_000 });
+  expect(calls).toHaveLength(1);
+  expect(await geoCounts(page)).toEqual({ getCurrent: 1, watch: 0 });
+
+  // Search and select an international place far outside the 100 km radius
+  const search = page.getByTestId("map-place-search");
+  await search.getByRole("combobox").fill("Tokyo");
+  await search.getByRole("option", { name: /Tokyo/i }).click();
+
+  await expect(page.getByTestId("selected-place-card")).toContainText("Tokyo");
+  await expect(page.getByTestId("selected-place-marker")).toBeAttached();
+  await page.waitForTimeout(700);
+
+  // Discovery origin, 100 km sessions_nearby RPC count, and GPS calls MUST remain completely untouched
+  expect(calls).toHaveLength(1);
+  expect(calls[0].args).toEqual({ p_lat: -6.2, p_lng: 106.82, p_sort: "distance" });
+  expect(await geoCounts(page)).toEqual({ getCurrent: 1, watch: 0 });
+});

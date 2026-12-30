@@ -395,6 +395,18 @@ const server = http.createServer(async (req, res) => {
     }
     return sendJson(res, 200, [row]);
   }
+  if (url.pathname === "/style.json") {
+    return sendJson(res, 200, {
+      version: 8,
+      sources: {},
+      layers: [{ id: "bg", type: "background", paint: { "background-color": "#101114" } }],
+    });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/list_session_track_options") {
+    return sendJson(res, 200, []);
+  }
+
   if (
     url.pathname === "/rest/v1/rpc/get_my_checkin" ||
     url.pathname === "/rest/v1/rpc/get_arrival_board" ||
@@ -412,9 +424,84 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, []);
   }
 
-  // Photon search endpoint
+  // MapTiler Geocoding primary endpoint: /geocoding/<query>.json
+  if (url.pathname.startsWith("/geocoding/") && url.pathname.endsWith(".json")) {
+    const rawQuery = decodeURIComponent(url.pathname.slice("/geocoding/".length, -".json".length)).toLowerCase();
+    if (rawQuery.includes("fallbacktest") || rawQuery.includes("outagetest")) {
+      return sendJson(res, 503, { message: "Simulated MapTiler upstream outage" });
+    }
+    const features = [];
+    if (rawQuery.includes("sentul")) {
+      features.push(
+        {
+          id: "poi.sentul",
+          text_id: "Sirkuit Internasional Sentul",
+          place_name_id: "Sirkuit Internasional Sentul, Kabupaten Bogor, West Java, Indonesia",
+          place_type: ["poi"],
+          center: [106.855, -6.53],
+          properties: { country_code: "id" },
+        },
+        {
+          id: "poi.sentul_plaza",
+          text_id: "Sentul City Plaza",
+          place_name_id: "Sentul City Plaza, Kabupaten Bogor, West Java, Indonesia",
+          place_type: ["poi"],
+          center: [106.845, -6.52],
+          properties: { country_code: "id" },
+        },
+      );
+    }
+    if (rawQuery.includes("monas")) {
+      features.push({
+        id: "poi.monas",
+        text_id: "Monumen Nasional (Monas)",
+        place_name_id: "Monumen Nasional (Monas), Special Capital Region of Jakarta, Indonesia",
+        place_type: ["poi"],
+        center: [106.82715, -6.17539],
+        properties: { country_code: "id" },
+      });
+    }
+    if (rawQuery.includes("tokyo")) {
+      features.push({
+        id: "municipality.tokyo",
+        text: "Tokyo",
+        place_name: "Tokyo, Japan",
+        place_type: ["municipality"],
+        center: [139.6503, 35.6762],
+        bbox: [138.94, 35.53, 139.92, 35.89],
+        properties: { country_code: "jp" },
+      });
+    }
+    return sendJson(res, 200, { type: "FeatureCollection", features });
+  }
+
+  // Photon fallback search endpoint
   if (url.pathname === "/api/" || url.pathname === "/api") {
     const q = (url.searchParams.get("q") || "").toLowerCase();
+    if (q.includes("outagetest")) {
+      return sendJson(res, 503, { message: "Simulated Photon outage" });
+    }
+    if (q.includes("fallbacktest")) {
+      return sendJson(res, 200, {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [107.6191, -6.9175] },
+            properties: {
+              osm_id: 2001,
+              osm_type: "N",
+              type: "city",
+              name: "Bandung",
+              state: "West Java",
+              country: "Indonesia",
+              countrycode: "ID",
+              extent: [107.54, -6.84, 107.74, -6.97],
+            },
+          },
+        ],
+      });
+    }
     const filtered = PHOTON_RESPONSE.features.filter((f) =>
       f.properties.name.toLowerCase().includes(q) || q.includes("sentul"),
     );
