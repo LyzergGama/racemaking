@@ -1407,7 +1407,12 @@
     "searchEmpty": "Tujuan tidak ditemukan. Coba kata kunci lain atau masukkan koordinat langsung.",
     "searchResultsLabel": "Hasil pencarian tujuan",
     "retryGps": "Coba lagi GPS",
-    "privacyNote": "GPS aktif hanya saat layar terbuka · posisi presisi tidak disimpan atau dibagikan.",
+    "privacyNote": "GPS aktif hanya saat layar terbuka & browser di depan; GPS dapat terjeda jika layar terkunci. Posisi presisi tidak disimpan atau dibagikan.",
+    "mapPinLabel": "Titik peta ({lat}, {lng})",
+    "tollNotEnforcedWarning": "Penyedia rute ini tidak mendukung filter hindari tol — selalu periksa rambu jalan tol secara manual.",
+    "offlineBanner": "Koneksi data terputus — panduan rute saat ini tetap berjalan, penghitungan ulang otomatis dijeda hingga online.",
+    "reroutePausedHint": "Hitung ulang otomatis dijeda setelah beberapa kegagalan; rute terakhir tetap ditampilkan.",
+    "foregroundPausedNotice": "Browser kembali ke depan. Ingat: GPS browser terjeda saat aplikasi di latar belakang atau layar terkunci.",
     "mapNotConfiguredBadge": "MODE HUD TANPA PETA DASAR",
     "mapNotConfiguredHint": "Atur NEXT_PUBLIC_MAP_STYLE_URL di .env.local untuk menampilkan peta vektor. Panduan belok, kompas, dan telemetri GPS tetap berfungsi.",
     "maneuverHudLabel": "Panduan belok aktif",
@@ -1442,9 +1447,9 @@
     "remainingDuration": "SISA WAKTU",
     "stopAction": "Hentikan",
     "wakeLock": {
-      "active": "Layar tetap menyala aktif",
-      "unsupported": "Browser tidak mendukung Wake Lock (jaga layar tetap menyala)",
-      "inactive": "Wake Lock tidak aktif — jaga layar tetap terbuka"
+      "active": "Layar tetap menyala · GPS hanya aktif saat layar terbuka",
+      "unsupported": "Wake Lock tidak didukung · GPS terjeda jika layar terkunci",
+      "inactive": "Wake Lock tidak aktif · jaga layar tetap terbuka"
     },
     "arrivedTitle": "TIBA DI TUJUAN",
     "doneAction": "SELESAI",
@@ -1464,6 +1469,7 @@
     "err": {
       "routingNotConfigured": "Layanan perhitungan rute belum dikonfigurasi di server.",
       "geocoderNotConfigured": "Pencarian teks alamat belum dikonfigurasi di server.",
+      "motorcycleUnsupported": "Penyedia rute saat ini belum menyediakan profil khusus sepeda motor. Gunakan mode Mobil atau konfigurasi penyedia rute motor (mis. Valhalla atau profil motor OSRM).",
       "noRouteFound": "Rute darat tidak ditemukan antara posisimu dan tujuan ini.",
       "rateLimited": "Terlalu banyak permintaan navigasi. Tunggu sebentar lalu coba lagi.",
       "network": "Koneksi jaringan terganggu. Periksa sinyal data lalu coba lagi.",

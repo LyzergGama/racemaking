@@ -4,10 +4,12 @@ import {
   bearingDeg,
   buildCumulativeDistances,
   cardinalDirection,
+  headingDeltaDeg,
   NavigationTracker,
   normalizeHeading,
   polylineBounds,
   projectOntoPolyline,
+  smoothHeadingDeg,
   splitRouteAtProgress,
 } from "./geo";
 import { requestNavigationWakeLock, startNavigationGps, type NavigationGpsEnv } from "./gps";
@@ -33,6 +35,7 @@ function makeLShapedRoute(): NavigationRoute {
     provider: "osrm",
     profile: "motorcycle",
     avoidTolls: true,
+    tollAvoidanceEnforced: true,
     distanceM: 1105,
     durationS: 110,
     coordinates,
@@ -81,6 +84,69 @@ function makeLShapedRoute(): NavigationRoute {
   };
 }
 
+function makeOutAndBackLoopRoute(): NavigationRoute {
+  // Outbound East (~600 m along -6.5350), U-turn at 106.8555, return West 12 m south along -6.53511 back to start!
+  const coordinates: [number, number][] = [
+    [106.85, -6.535],
+    [106.8527, -6.535],
+    [106.8555, -6.535],
+    [106.8555, -6.53511],
+    [106.8527, -6.53511],
+    [106.85, -6.53511],
+  ];
+  return {
+    provider: "valhalla",
+    profile: "motorcycle",
+    avoidTolls: true,
+    tollAvoidanceEnforced: true,
+    distanceM: 1220,
+    durationS: 120,
+    coordinates,
+    steps: [
+      {
+        index: 0,
+        maneuverType: "depart",
+        modifier: "straight",
+        roadName: "Jl. Raya Timur",
+        instruction: "",
+        distanceM: 605,
+        durationS: 60,
+        location: coordinates[0],
+        bearingAfterDeg: 90,
+        exitNumber: null,
+        geometryIndex: 0,
+      },
+      {
+        index: 1,
+        maneuverType: "uturn",
+        modifier: "uturn",
+        roadName: "Jl. Raya Timur",
+        instruction: "",
+        distanceM: 615,
+        durationS: 60,
+        location: coordinates[2],
+        bearingAfterDeg: 270,
+        exitNumber: null,
+        geometryIndex: 2,
+      },
+      {
+        index: 2,
+        maneuverType: "arrive",
+        modifier: null,
+        roadName: "Jl. Raya Timur",
+        instruction: "",
+        distanceM: 0,
+        durationS: 0,
+        location: coordinates[5],
+        bearingAfterDeg: null,
+        exitNumber: null,
+        geometryIndex: 5,
+      },
+    ],
+    fetchedAtMs: 1_700_000_000_000,
+  };
+}
+
 function pos(lng: number, lat: number, monoMs: number, overrides: Partial<LivePosition> = {}): LivePosition {
   return {
     lat,
@@ -95,26 +161,29 @@ function pos(lng: number, lat: number, monoMs: number, overrides: Partial<LivePo
 }
 
 describe("Navigation geometry utilities", () => {
-  it("computes bearings, normalized headings, and 8-point cardinal directions", () => {
+  it("computes bearings, angular deltas, circular heading smoothing, and cardinal directions", () => {
     expect(normalizeHeading(-10)).toBe(350);
     expect(normalizeHeading(370)).toBe(10);
-    expect(bearingDeg([106.85, -6.535], [106.85, -6.525])).toBeCloseTo(0, 0); // North
-    expect(bearingDeg([106.85, -6.535], [106.86, -6.535])).toBeCloseTo(90, 0); // East
-    expect(bearingDeg([106.85, -6.535], [106.85, -6.545])).toBeCloseTo(180, 0); // South
+    expect(headingDeltaDeg(350, 10)).toBe(20);
+    expect(headingDeltaDeg(90, 270)).toBe(180);
+    expect(smoothHeadingDeg(355, 5, 0.5)).toBeCloseTo(0, 5);
+    expect(bearingDeg([106.85, -6.535], [106.85, -6.525])).toBeCloseTo(0, 0);
+    expect(bearingDeg([106.85, -6.535], [106.86, -6.535])).toBeCloseTo(90, 0);
+    expect(bearingDeg([106.85, -6.535], [106.85, -6.545])).toBeCloseTo(180, 0);
     expect(cardinalDirection(0)).toBe("N");
     expect(cardinalDirection(45)).toBe("NE");
     expect(cardinalDirection(270)).toBe("W");
     expect(cardinalDirection(null)).toBe("--");
   });
 
-  it("projects onto polyline with continuity bias and splits passed/remaining geometry", () => {
+  it("projects onto polyline with heading awareness and splits passed/remaining geometry", () => {
     const coords: [number, number][] = [
       [106.85, -6.535],
       [106.855, -6.535],
       [106.855, -6.53],
     ];
     const cum = buildCumulativeDistances(coords);
-    const proj = projectOntoPolyline([106.8525, -6.535], coords, cum, 0);
+    const proj = projectOntoPolyline([106.8525, -6.535], coords, cum, { hintSegment: 0, hintAlongM: 250, headingDeg: 90 });
     expect(proj.segmentIndex).toBe(0);
     expect(proj.distanceToRouteM).toBeLessThan(2);
     expect(proj.alongDistanceM).toBeGreaterThan(250);
@@ -131,13 +200,12 @@ describe("Navigation geometry utilities", () => {
   });
 });
 
-describe("NavigationTracker state machine", () => {
+describe("NavigationTracker state machine & adversarial route-matching cases", () => {
   it("advances turn steps monotonically, updates ETA, and detects arrival within 35 m", () => {
     const route = makeLShapedRoute();
     const tracker = new NavigationTracker(route);
     const baseWall = 1_700_000_000_000;
 
-    // 1. Midpoint on first leg approaching left turn at [106.855, -6.535]
     const p1 = tracker.update(pos(106.8525, -6.535, 1000), baseWall + 1000);
     expect(p1.currentStepIndex).toBe(1);
     expect(p1.nextStepIndex).toBe(2);
@@ -146,48 +214,74 @@ describe("NavigationTracker state machine", () => {
     expect(p1.offRoute).toBe(false);
     expect(p1.arrived).toBe(false);
 
-    // 2. Passed the left turn (> 15 m north on Jl. MH Thamrin) -> advances to arrive step
+    // Move near the turn and past it -> advances to arrive step
+    tracker.update(pos(106.8548, -6.535, 3000, { headingDeg: 90 }), baseWall + 3000);
     const p2 = tracker.update(pos(106.855, -6.5345, 5000, { headingDeg: 0 }), baseWall + 5000);
     expect(p2.currentStepIndex).toBe(2);
     expect(p2.nextStepIndex).toBeNull();
     expect(p2.remainingDistanceM).toBeLessThan(p1.remainingDistanceM);
 
-    // 3. Reaches within 15 m of destination -> arrives!
+    // Drive along second leg then arrive within 15 m of destination
+    tracker.update(pos(106.855, -6.5325, 12_000, { headingDeg: 0 }), baseWall + 12_000);
     const p3 = tracker.update(pos(106.855, -6.5301, 20_000, { headingDeg: 0 }), baseWall + 20_000);
     expect(p3.arrived).toBe(true);
     expect(p3.remainingDistanceM).toBe(0);
     expect(p3.remainingDurationS).toBe(0);
   });
 
-  it("triggers reroute only after sustained off-route deviation, ignores noisy fixes, and enforces cooldown", () => {
+  it("prevents false arrival and wrong-lane snapping on an out-and-back U-turn loop", () => {
+    const loopRoute = makeOutAndBackLoopRoute();
+    const tracker = new NavigationTracker(loopRoute);
+
+    // At start of loop (only 12 m from destination on return lane!), traveling East (90°):
+    // Must match outbound segment 0, NOT return segment 4, and MUST NOT trigger false arrival!
+    const atStart = tracker.update(pos(106.8501, -6.53506, 1000, { headingDeg: 90 }));
+    expect(atStart.arrived).toBe(false);
+    expect(atStart.segmentIndex).toBe(0);
+    expect(atStart.remainingDistanceM).toBeGreaterThan(1000);
+    expect(atStart.currentStepIndex).toBe(1); // U-turn ahead
+
+    // Drive outbound -> make U-turn -> return West (270°) -> legitimately arrive!
+    tracker.update(pos(106.8527, -6.535, 10_000, { headingDeg: 90 }));
+    tracker.update(pos(106.8555, -6.535, 20_000, { headingDeg: 90 }));
+    const afterUturn = tracker.update(pos(106.8551, -6.53511, 25_000, { headingDeg: 270 }));
+    expect(afterUturn.currentStepIndex).toBe(2); // Arrive step
+    expect(afterUturn.arrived).toBe(false);
+
+    tracker.update(pos(106.8527, -6.53511, 35_000, { headingDeg: 270 }));
+    const arrivedAtEnd = tracker.update(pos(106.85005, -6.53511, 45_000, { headingDeg: 270 }));
+    expect(arrivedAtEnd.arrived).toBe(true);
+  });
+
+  it("never advances maneuver steps while off-route and honors exponential backoff cooldown", () => {
     const route = makeLShapedRoute();
     const tracker = new NavigationTracker(route);
 
-    // Noisy 85 m accuracy fix far away -> should NOT trigger off-route
-    const noisy = tracker.update(pos(106.8525, -6.537, 1000, { accuracyM: 85 }));
+    // Start on leg 0
+    const start = tracker.update(pos(106.851, -6.535, 1000));
+    expect(start.currentStepIndex).toBe(1);
+
+    // Noisy 85 m accuracy fix -> does NOT trigger off-route
+    const noisy = tracker.update(pos(106.8525, -6.537, 2000, { accuracyM: 85 }));
     expect(noisy.offRoute).toBe(false);
     expect(noisy.shouldReroute).toBe(false);
 
-    // Accurate fix ~110 m south of route -> offRoute=true, but < 4 s and only 1 fix -> no reroute yet
-    const off1 = tracker.update(pos(106.8525, -6.536, 2000, { accuracyM: 8 }));
+    // Accurate fix off-route near leg 1 (> 100 m east of leg 1) -> offRoute=true, step MUST stay locked at 1!
+    const off1 = tracker.update(pos(106.8565, -6.533, 3000, { accuracyM: 8 }));
     expect(off1.offRoute).toBe(true);
+    expect(off1.currentStepIndex).toBe(1);
     expect(off1.shouldReroute).toBe(false);
 
     // Still off-route after 4.5 s -> shouldReroute=true!
-    const off2 = tracker.update(pos(106.8526, -6.536, 6500, { accuracyM: 8 }));
-    expect(off2.offRoute).toBe(true);
+    const off2 = tracker.update(pos(106.8566, -6.533, 7500, { accuracyM: 8 }));
     expect(off2.shouldReroute).toBe(true);
+    expect(off2.currentStepIndex).toBe(1);
 
-    // Mark reroute triggered -> cooldown suppresses immediate re-trigger for 10 s
-    tracker.markRerouteTriggered(6500);
-    const duringCooldown = tracker.update(pos(106.8527, -6.536, 12_000, { accuracyM: 8 }));
-    expect(duringCooldown.shouldReroute).toBe(false);
-
-    // Replacing route resets tracker cleanly onto new geometry
-    tracker.replaceRoute(route, 12_500);
-    const onNew = tracker.update(pos(106.85, -6.535, 13_000, { accuracyM: 6 }));
-    expect(onNew.offRoute).toBe(false);
-    expect(onNew.currentStepIndex).toBe(1);
+    // Custom backoff cooldown (20 s) suppresses reroute until 27,500 ms
+    tracker.markRerouteTriggered(7500, 20_000);
+    expect(tracker.update(pos(106.8567, -6.533, 20_000, { accuracyM: 8 })).shouldReroute).toBe(false);
+    tracker.update(pos(106.8568, -6.533, 24_000, { accuracyM: 8 }));
+    expect(tracker.update(pos(106.8569, -6.533, 28_000, { accuracyM: 8 })).shouldReroute).toBe(true);
   });
 });
 
@@ -230,7 +324,7 @@ describe("Indonesian instruction & telemetry formatters", () => {
   });
 });
 
-describe("Foreground GPS helper & Wake Lock", () => {
+describe("Foreground GPS helper (poor-GPS resilience) & Wake Lock", () => {
   it("fails cleanly on insecure context and unsupported geolocation", () => {
     const errs: string[] = [];
     startNavigationGps(
@@ -244,11 +338,12 @@ describe("Foreground GPS helper & Wake Lock", () => {
     expect(errs).toEqual(["insecure", "unsupported"]);
   });
 
-  it("drops fixes while hidden and derives course-over-ground heading + speed fallback", () => {
+  it("rejects stale fixes, out-of-range coords, >500m accuracy, multipath teleports, and stationary jitter while recovering after tunnels", () => {
     let onSuccess: PositionCallback | null = null;
     let onError: PositionErrorCallback | null = null;
     let hidden = false;
     let clock = 1000;
+    const baseWall = 1_750_000_000_000;
     const clearWatch = vi.fn();
     const positions: LivePosition[] = [];
     const errors: string[] = [];
@@ -264,6 +359,7 @@ describe("Foreground GPS helper & Wake Lock", () => {
         clearWatch,
       },
       nowMono: () => clock,
+      nowWall: () => baseWall + clock,
       isHidden: () => hidden,
     };
 
@@ -275,9 +371,9 @@ describe("Foreground GPS helper & Wake Lock", () => {
       env,
     );
 
-    const makePos = (lat: number, lng: number, acc = 8): GeolocationPosition =>
+    const makePos = (lat: number, lng: number, acc = 8, tsOffsetMs = 0, speed: number | null = null): GeolocationPosition =>
       ({
-        timestamp: 1_700_000_000_000 + clock,
+        timestamp: baseWall + clock + tsOffsetMs,
         coords: {
           latitude: lat,
           longitude: lng,
@@ -285,64 +381,125 @@ describe("Foreground GPS helper & Wake Lock", () => {
           altitude: null,
           altitudeAccuracy: null,
           heading: null,
-          speed: null,
+          speed,
           toJSON: () => ({}),
         },
         toJSON: () => ({}),
       }) as GeolocationPosition;
 
-    onSuccess!(makePos(-6.535, 106.85));
-    // Hidden tab update must be dropped (foreground-only guarantee)
+    // 1. Valid initial fix
+    onSuccess!(makePos(-6.535, 106.85, 8));
+    expect(positions).toHaveLength(1);
+    expect(positions[0].headingDeg).toBeNull(); // never fabricated
+
+    // 2. Hidden tab update dropped
     hidden = true;
     clock = 2000;
-    onSuccess!(makePos(-6.534, 106.85));
+    onSuccess!(makePos(-6.534, 106.85, 8));
+    expect(positions).toHaveLength(1);
+    hidden = false;
+
+    // 3. Stale OS cached fix (30 s old) dropped
+    clock = 3000;
+    onSuccess!(makePos(-6.534, 106.85, 8, -30_000));
     expect(positions).toHaveLength(1);
 
-    // Visible again ~111 m North -> derives heading ~0 deg and speed ~55.5 m/s
-    hidden = false;
-    clock = 3000;
-    onSuccess!(makePos(-6.534, 106.85));
-    expect(positions).toHaveLength(2);
-    expect(positions[1].headingDeg).toBeCloseTo(0, 0);
-    expect(positions[1].speedMps).toBeGreaterThan(50);
+    // 4. Out-of-range coordinate & 650 m cell-tower accuracy emit "lost"
+    clock = 3500;
+    onSuccess!(makePos(95, 106.85, 8));
+    onSuccess!(makePos(-6.535, 106.85, 650));
+    expect(errors).toEqual(["lost", "lost"]);
+    expect(positions).toHaveLength(1);
 
-    // Permission denied maps to "denied"
+    // 5. Stationary GPS jitter (4 m wobble with 18 m accuracy) -> speed=0, heading stays null (no spinning!)
+    clock = 4500;
+    onSuccess!(makePos(-6.535035, 106.85, 18));
+    expect(positions).toHaveLength(2);
+    expect(positions[1].speedMps).toBe(0);
+    expect(positions[1].headingDeg).toBeNull();
+
+    // 6. Single multipath teleport (1.1 km in 1 s = 3960 km/h!) -> dropped!
+    clock = 5500;
+    onSuccess!(makePos(-6.525, 106.85, 10));
+    expect(positions).toHaveLength(2);
+
+    // 7. Genuine movement North (~56 m over 3 s = 18.7 m/s, EMA-smoothed from 0 -> ~12.2 m/s) -> accepted & derives heading ~0°!
+    clock = 7500;
+    onSuccess!(makePos(-6.53453, 106.85, 8));
+    expect(positions).toHaveLength(3);
+    expect(positions[2].headingDeg).toBeCloseTo(0, 0);
+    expect(positions[2].speedMps).toBeGreaterThan(10);
+    expect(positions[2].speedMps).toBeLessThan(20);
+
+    // 8. Post-tunnel relocation: 3 coherent fixes 2 km away -> converges on 3rd fix!
+    clock = 8500;
+    onSuccess!(makePos(-6.515, 106.85, 8));
+    clock = 9500;
+    onSuccess!(makePos(-6.51501, 106.85, 8));
+    expect(positions).toHaveLength(3);
+    clock = 10500;
+    onSuccess!(makePos(-6.51502, 106.85, 8));
+    expect(positions).toHaveLength(4);
+    expect(positions[3].lat).toBeCloseTo(-6.51502, 5);
+
+    // 9. Permission denied maps cleanly
     onError!({ code: 1, message: "denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
-    expect(errors).toEqual(["denied"]);
+    expect(errors[errors.length - 1]).toBe("denied");
 
     handle.stop();
     expect(clearWatch).toHaveBeenCalledWith(77);
   });
 
-  it("handles Screen Wake Lock supported, active, and unsupported gracefully", async () => {
+  it("handles Screen Wake Lock active, external OS release callback, and unsupported gracefully", async () => {
     const unsupported = await requestNavigationWakeLock({});
     expect(unsupported.supported).toBe(false);
     expect(unsupported.active).toBe(false);
 
+    let releaseListener: (() => void) | null = null;
+    const onExternalRelease = vi.fn();
     const release = vi.fn(async () => undefined);
-    const active = await requestNavigationWakeLock({
-      wakeLock: { request: async () => ({ release }) },
-    });
+    const active = await requestNavigationWakeLock(
+      {
+        wakeLock: {
+          request: async () => ({
+            release,
+            addEventListener: (_type, fn) => {
+              releaseListener = fn;
+            },
+            removeEventListener: () => {
+              releaseListener = null;
+            },
+          }),
+        },
+      },
+      onExternalRelease,
+    );
     expect(active.supported).toBe(true);
     expect(active.active).toBe(true);
+
+    // Simulate OS releasing wake lock (e.g. battery saver / screen dim)
+    releaseListener!();
+    expect(active.active).toBe(false);
+    expect(onExternalRelease).toHaveBeenCalledTimes(1);
+
     await active.release();
     expect(release).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("Navigation API client", () => {
-  it("normalizes error codes and propagates AbortError cleanly", async () => {
-    const client503 = createNavigationApiClient(
+  it("normalizes error codes including motorcycle_profile_unsupported and propagates AbortError cleanly", async () => {
+    const clientMoto = createNavigationApiClient(
       (async () =>
-        new Response(JSON.stringify({ code: "routing_not_configured" }), { status: 503 })) as unknown as typeof fetch,
+        new Response(JSON.stringify({ code: "motorcycle_profile_unsupported" }), { status: 422 })) as unknown as typeof fetch,
     );
-    const res = await client503.calculateRoute({
+    const res = await clientMoto.calculateRoute({
       origin: { lat: -6.535, lng: 106.85 },
       destination: { lat: -6.525, lng: 106.86 },
       profile: "motorcycle",
       avoidTolls: true,
     });
-    expect(res).toEqual({ ok: false, code: "routing_not_configured" });
+    expect(res).toEqual({ ok: false, code: "motorcycle_profile_unsupported" });
 
     const abortErr = Object.assign(new Error("aborted"), { name: "AbortError" });
     const clientAbort = createNavigationApiClient(

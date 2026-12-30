@@ -44,6 +44,7 @@ export type GpsSignalState =
 export type NavigationErrorCode =
   | "routing_not_configured"
   | "geocoder_not_configured"
+  | "motorcycle_profile_unsupported"
   | "no_route_found"
   | "provider_unavailable"
   | "network_error"
@@ -83,6 +84,8 @@ export const navigationRouteSchema = z.object({
   provider: z.string().min(1).max(60),
   profile: z.enum(VEHICLE_MODES),
   avoidTolls: z.boolean(),
+  /** True only when the routing provider actually accepted a toll-avoidance directive (still subject to map-data accuracy). */
+  tollAvoidanceEnforced: z.boolean(),
   distanceM: z.number().finite().nonnegative(),
   durationS: z.number().finite().nonnegative(),
   coordinates: z.array(coordPairSchema).min(2),

@@ -70,12 +70,21 @@ type Props = {
   wakeLockRequester?: typeof requestNavigationWakeLock;
 };
 
+const MAX_CONSECUTIVE_AUTO_REROUTE_FAILURES = 4;
+const PERMANENT_REROUTE_ERRORS = new Set<NavigationErrorCode>([
+  "no_route_found",
+  "routing_not_configured",
+  "motorcycle_profile_unsupported",
+]);
+
 function errorKeyForCode(code: NavigationErrorCode): string {
   switch (code) {
     case "routing_not_configured":
       return "err.routingNotConfigured";
     case "geocoder_not_configured":
       return "err.geocoderNotConfigured";
+    case "motorcycle_profile_unsupported":
+      return "err.motorcycleUnsupported";
     case "no_route_found":
       return "err.noRouteFound";
     case "rate_limited":
@@ -121,10 +130,13 @@ export function NavigationScreen({
   const [searchError, setSearchError] = useState<NavigationErrorCode | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
-  // Route & reroute status
+  // Route, reroute, connectivity & lifecycle status
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<NavigationErrorCode | null>(null);
   const [rerouteError, setRerouteError] = useState<NavigationErrorCode | null>(null);
+  const [reroutePaused, setReroutePaused] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const [resumedFromBgNotice, setResumedFromBgNotice] = useState(false);
 
   // Map & cockpit UI controls
   const [mapStatus, setMapStatus] = useState<MapStatus>(provider ? "loading" : "ready");
@@ -146,8 +158,15 @@ export function NavigationScreen({
   const routeLoadingRef = useRef(false);
   const routeErrorRef = useRef<NavigationErrorCode | null>(null);
   const rerouteInFlightRef = useRef(false);
-  const lastFixMonoRef = useRef<number | null>(null);
+  const rerouteFailuresRef = useRef(0);
+  const reroutePausedRef = useRef(false);
+  const onRouteRecoveryCountRef = useRef(0);
+  const isOfflineRef = useRef(false);
+  const routeReqSeqRef = useRef(0);
+  const rerouteReqSeqRef = useRef(0);
+  const lastFixReceivedAtRef = useRef<number | null>(null);
   const tabHiddenRef = useRef(false);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const routeAbortRef = useRef<AbortController | null>(null);
   const rerouteAbortRef = useRef<AbortController | null>(null);
@@ -162,7 +181,16 @@ export function NavigationScreen({
     avoidTollsRef.current = avoidTolls;
     routeLoadingRef.current = routeLoading;
     routeErrorRef.current = routeError;
+    reroutePausedRef.current = reroutePaused;
+    isOfflineRef.current = isOffline;
   });
+
+  const clearSearchDebounce = useCallback(() => {
+    if (searchDebounceRef.current !== null) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  }, []);
 
   const releaseWakeLock = useCallback(async () => {
     const handle = wakeLockRef.current;
@@ -175,7 +203,12 @@ export function NavigationScreen({
 
   const acquireWakeLock = useCallback(async () => {
     if (wakeLockRef.current?.active) return;
-    const handle = await wakeLockRequester();
+    const handle = await wakeLockRequester(undefined, () => {
+      wakeLockRef.current = null;
+      if (phaseRef.current === "navigating" || phaseRef.current === "rerouting") {
+        setWakeLockState("inactive");
+      }
+    });
     if (phaseRef.current !== "navigating" && phaseRef.current !== "rerouting") {
       await handle.release();
       return;
@@ -190,9 +223,10 @@ export function NavigationScreen({
     }
   }, [wakeLockRequester]);
 
-  // Ensure wake lock and in-flight requests clean up on unmount
+  // Ensure wake lock, timers, and in-flight requests clean up on unmount
   useEffect(() => {
     return () => {
+      clearSearchDebounce();
       searchAbortRef.current?.abort();
       routeAbortRef.current?.abort();
       rerouteAbortRef.current?.abort();
@@ -200,9 +234,9 @@ export function NavigationScreen({
       wakeLockRef.current = null;
       if (handle) void handle.release();
     };
-  }, []);
+  }, [clearSearchDebounce]);
 
-  // Calculate route for preview mode
+  // Calculate route for preview mode (strictly sequenced so stale responses cannot overwrite newer requests)
   const requestPreviewRoute = useCallback(
     async (
       originPos: LivePosition,
@@ -213,6 +247,7 @@ export function NavigationScreen({
       routeAbortRef.current?.abort();
       const controller = new AbortController();
       routeAbortRef.current = controller;
+      const reqSeq = ++routeReqSeqRef.current;
 
       setRouteLoading(true);
       routeLoadingRef.current = true;
@@ -229,7 +264,9 @@ export function NavigationScreen({
           },
           controller.signal,
         );
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || routeReqSeqRef.current !== reqSeq || phaseRef.current !== "preview") {
+          return;
+        }
         setRouteLoading(false);
         routeLoadingRef.current = false;
 
@@ -246,7 +283,7 @@ export function NavigationScreen({
         routeErrorRef.current = null;
         setFitTrigger((n) => n + 1);
       } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
+        if ((err as { name?: string })?.name === "AbortError" || routeReqSeqRef.current !== reqSeq) return;
         setRouteLoading(false);
         routeLoadingRef.current = false;
         setRouteError("network_error");
@@ -256,14 +293,22 @@ export function NavigationScreen({
     [client],
   );
 
-  // Automatic or manual reroute during active navigation
+  // Automatic or manual reroute during active navigation (sequenced, backoff-capped, preserves active route on error)
   const triggerReroute = useCallback(
-    async (originPos: LivePosition, dest: NavigationDestination) => {
-      if (rerouteInFlightRef.current) return;
+    async (originPos: LivePosition, dest: NavigationDestination, manual: boolean = false) => {
+      if (!manual && (rerouteInFlightRef.current || reroutePausedRef.current || isOfflineRef.current)) {
+        return;
+      }
+      if (manual) {
+        rerouteFailuresRef.current = 0;
+        reroutePausedRef.current = false;
+        setReroutePaused(false);
+      }
       rerouteInFlightRef.current = true;
       rerouteAbortRef.current?.abort();
       const controller = new AbortController();
       rerouteAbortRef.current = controller;
+      const reqSeq = ++rerouteReqSeqRef.current;
 
       setPhase("rerouting");
       phaseRef.current = "rerouting";
@@ -279,17 +324,29 @@ export function NavigationScreen({
           },
           controller.signal,
         );
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || rerouteReqSeqRef.current !== reqSeq) return;
         rerouteInFlightRef.current = false;
 
         if (phaseRef.current !== "rerouting" && phaseRef.current !== "navigating") return;
 
         if (!res.ok) {
+          rerouteFailuresRef.current += 1;
+          const permanent = PERMANENT_REROUTE_ERRORS.has(res.code);
+          const paused = permanent || rerouteFailuresRef.current >= MAX_CONSECUTIVE_AUTO_REROUTE_FAILURES;
+          reroutePausedRef.current = paused;
+          setReroutePaused(paused);
+          const backoffMs = Math.min(60_000, 10_000 * 2 ** Math.max(0, rerouteFailuresRef.current - 1));
+          trackerRef.current?.markRerouteTriggered(positionRef.current?.monoMs ?? originPos.monoMs, backoffMs);
           setRerouteError(res.code);
           setPhase("navigating");
           phaseRef.current = "navigating";
           return;
         }
+
+        rerouteFailuresRef.current = 0;
+        reroutePausedRef.current = false;
+        onRouteRecoveryCountRef.current = 0;
+        setReroutePaused(false);
 
         const latestPos = positionRef.current ?? originPos;
         const tracker = trackerRef.current;
@@ -307,9 +364,15 @@ export function NavigationScreen({
         setPhase("navigating");
         phaseRef.current = "navigating";
       } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") return;
+        if ((err as { name?: string })?.name === "AbortError" || rerouteReqSeqRef.current !== reqSeq) return;
         rerouteInFlightRef.current = false;
         if (phaseRef.current === "rerouting") {
+          rerouteFailuresRef.current += 1;
+          const paused = rerouteFailuresRef.current >= MAX_CONSECUTIVE_AUTO_REROUTE_FAILURES;
+          reroutePausedRef.current = paused;
+          setReroutePaused(paused);
+          const backoffMs = Math.min(60_000, 10_000 * 2 ** Math.max(0, rerouteFailuresRef.current - 1));
+          trackerRef.current?.markRerouteTriggered(positionRef.current?.monoMs ?? originPos.monoMs, backoffMs);
           setRerouteError("network_error");
           setPhase("navigating");
           phaseRef.current = "navigating";
@@ -319,14 +382,46 @@ export function NavigationScreen({
     [client],
   );
 
+  // Track browser online/offline transitions cleanly
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOffline = () => {
+      isOfflineRef.current = true;
+      setIsOffline(true);
+    };
+    const handleOnline = () => {
+      isOfflineRef.current = false;
+      setIsOffline(false);
+      rerouteFailuresRef.current = 0;
+      reroutePausedRef.current = false;
+      setReroutePaused(false);
+      setRerouteError(null);
+      // If active guidance is currently off-route when connection returns, trigger a clean recovery reroute
+      if (phaseRef.current === "navigating" && positionRef.current && destinationRef.current && trackerRef.current) {
+        const snap = trackerRef.current.update(positionRef.current, Date.now());
+        if (snap.offRoute && !rerouteInFlightRef.current) {
+          trackerRef.current.markRerouteTriggered(positionRef.current.monoMs);
+          void triggerReroute(positionRef.current, destinationRef.current, false);
+        }
+      }
+    };
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [triggerReroute]);
+
   // Foreground-only continuous live GPS subscription
   useEffect(() => {
     const handle = gpsStarter({
       onPosition(pos, quality) {
-        lastFixMonoRef.current = pos.monoMs;
+        lastFixReceivedAtRef.current = Date.now();
         positionRef.current = pos;
         setPosition(pos);
         setGpsState(quality);
+        setResumedFromBgNotice(false);
 
         // If user already chose a destination while waiting for initial GPS lock, compute route immediately
         if (
@@ -352,10 +447,32 @@ export function NavigationScreen({
           const nextProgress = trackerRef.current.update(pos, Date.now());
           setProgress(nextProgress);
 
+          // If rider returned cleanly onto the original route while rerouting, cancel in-flight reroute!
+          if (!nextProgress.offRoute && nextProgress.distanceToRouteM < 25) {
+            onRouteRecoveryCountRef.current += 1;
+            rerouteFailuresRef.current = 0;
+            if (reroutePausedRef.current) {
+              reroutePausedRef.current = false;
+              setReroutePaused(false);
+            }
+            if (rerouteInFlightRef.current && onRouteRecoveryCountRef.current >= 2) {
+              rerouteReqSeqRef.current += 1;
+              rerouteAbortRef.current?.abort();
+              rerouteInFlightRef.current = false;
+              setRerouteError(null);
+              setPhase("navigating");
+              phaseRef.current = "navigating";
+            }
+          } else {
+            onRouteRecoveryCountRef.current = 0;
+          }
+
           if (nextProgress.arrived) {
+            rerouteReqSeqRef.current += 1;
             rerouteAbortRef.current?.abort();
             rerouteInFlightRef.current = false;
             setRerouteError(null);
+            setReroutePaused(false);
             setPhase("arrived");
             phaseRef.current = "arrived";
             setStepsDrawerOpen(false);
@@ -364,10 +481,12 @@ export function NavigationScreen({
             nextProgress.shouldReroute &&
             phaseRef.current === "navigating" &&
             !rerouteInFlightRef.current &&
+            !reroutePausedRef.current &&
+            !isOfflineRef.current &&
             destinationRef.current
           ) {
             trackerRef.current.markRerouteTriggered(pos.monoMs);
-            void triggerReroute(pos, destinationRef.current);
+            void triggerReroute(pos, destinationRef.current, false);
           }
         }
       },
@@ -377,8 +496,9 @@ export function NavigationScreen({
       onVisibilityChange(hidden) {
         tabHiddenRef.current = hidden;
         if (!hidden) {
-          lastFixMonoRef.current = typeof performance !== "undefined" ? performance.now() : Date.now();
+          lastFixReceivedAtRef.current = Date.now();
           if (phaseRef.current === "navigating" || phaseRef.current === "rerouting") {
+            setResumedFromBgNotice(true);
             void acquireWakeLock();
           }
         }
@@ -387,10 +507,9 @@ export function NavigationScreen({
 
     const staleTimer = setInterval(() => {
       if (tabHiddenRef.current) return;
-      const lastMono = lastFixMonoRef.current;
-      if (lastMono === null) return;
-      const nowMono = typeof performance !== "undefined" ? performance.now() : Date.now();
-      if (nowMono - lastMono > NAV_GPS_STALE_TIMEOUT_MS) {
+      const lastReceived = lastFixReceivedAtRef.current;
+      if (lastReceived === null) return;
+      if (Date.now() - lastReceived > NAV_GPS_STALE_TIMEOUT_MS) {
         setGpsState((curr) => (curr === "locked" || curr === "weak" ? "lost" : curr));
       }
     }, 3000);
@@ -401,9 +520,10 @@ export function NavigationScreen({
     };
   }, [gpsStarter, gpsAttempt, requestPreviewRoute, triggerReroute, acquireWakeLock, releaseWakeLock]);
 
-  // Execute destination search
+  // Execute destination search (cancels any pending debounce timer to avoid duplicate calls)
   const runSearch = useCallback(
     async (rawQuery: string) => {
+      clearSearchDebounce();
       const q = rawQuery.trim();
       searchAbortRef.current?.abort();
       if (q.length < 2) {
@@ -444,7 +564,7 @@ export function NavigationScreen({
         setSearchError("network_error");
       }
     },
-    [client],
+    [client, clearSearchDebounce],
   );
 
   // Debounced destination search on input changes
@@ -452,15 +572,18 @@ export function NavigationScreen({
     if (phase !== "idle") return;
     const q = searchQuery.trim();
     if (q.length < 2) return;
-    const timer = setTimeout(() => {
+    clearSearchDebounce();
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
       void runSearch(q);
     }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, phase, runSearch]);
+    return clearSearchDebounce;
+  }, [searchQuery, phase, runSearch, clearSearchDebounce]);
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
     if (value.trim().length < 2) {
+      clearSearchDebounce();
       searchAbortRef.current?.abort();
       setSearchResults([]);
       setSearchError(null);
@@ -471,6 +594,7 @@ export function NavigationScreen({
 
   const selectDestination = useCallback(
     (dest: NavigationDestination) => {
+      clearSearchDebounce();
       searchAbortRef.current?.abort();
       setSearchOpen(false);
       setSearchResults([]);
@@ -491,15 +615,15 @@ export function NavigationScreen({
         void requestPreviewRoute(pos, dest, vehicleModeRef.current, avoidTollsRef.current);
       }
     },
-    [requestPreviewRoute],
+    [clearSearchDebounce, requestPreviewRoute],
   );
 
   const handleMapClickDestination = useCallback(
     (lng: number, lat: number) => {
-      const label = `Titik peta (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+      const label = t("mapPinLabel", { lat: lat.toFixed(5), lng: lng.toFixed(5) });
       selectDestination({ label, lat, lng, source: "map_pin" });
     },
-    [selectDestination],
+    [selectDestination, t],
   );
 
   const handleVehicleModeChange = (nextMode: VehicleMode) => {
@@ -526,6 +650,12 @@ export function NavigationScreen({
     if (!route || !destination) return;
     const tracker = new NavigationTracker(route);
     trackerRef.current = tracker;
+    rerouteFailuresRef.current = 0;
+    reroutePausedRef.current = false;
+    onRouteRecoveryCountRef.current = 0;
+    setReroutePaused(false);
+    setResumedFromBgNotice(false);
+
     const pos = positionRef.current;
     if (pos) {
       setProgress(tracker.update(pos, Date.now()));
@@ -559,11 +689,16 @@ export function NavigationScreen({
 
   /** Stop active turn-by-turn guidance and return to route preview (destination preserved). */
   const handleStopGuidance = () => {
+    rerouteReqSeqRef.current += 1;
     rerouteAbortRef.current?.abort();
     rerouteInFlightRef.current = false;
+    rerouteFailuresRef.current = 0;
+    reroutePausedRef.current = false;
     trackerRef.current = null;
     setProgress(null);
     setRerouteError(null);
+    setReroutePaused(false);
+    setResumedFromBgNotice(false);
     setStepsDrawerOpen(false);
     setPhase("preview");
     phaseRef.current = "preview";
@@ -573,9 +708,14 @@ export function NavigationScreen({
 
   /** Cancel navigation completely and clear route & destination back to idle. */
   const handleCancelNavigation = () => {
+    clearSearchDebounce();
+    routeReqSeqRef.current += 1;
+    rerouteReqSeqRef.current += 1;
     routeAbortRef.current?.abort();
     rerouteAbortRef.current?.abort();
     rerouteInFlightRef.current = false;
+    rerouteFailuresRef.current = 0;
+    reroutePausedRef.current = false;
     trackerRef.current = null;
     setRouteLoading(false);
     routeLoadingRef.current = false;
@@ -587,6 +727,8 @@ export function NavigationScreen({
     setRouteError(null);
     routeErrorRef.current = null;
     setRerouteError(null);
+    setReroutePaused(false);
+    setResumedFromBgNotice(false);
     setStepsDrawerOpen(false);
     setSearchQuery("");
     setSearchResults([]);
@@ -987,18 +1129,53 @@ export function NavigationScreen({
               </div>
             )}
 
-            {/* Reroute failure recovery banner */}
+            {/* Offline banner while actively guiding */}
+            {isOffline && (
+              <div
+                role="status"
+                className="flex items-center gap-2 border-t border-signal bg-obsidian px-3.5 py-2 text-xs text-signal"
+              >
+                <AlertTriangle size={14} className="shrink-0" aria-hidden />
+                <span>{t("offlineBanner")}</span>
+              </div>
+            )}
+
+            {/* Honest foreground-only reminder after returning from background/lock */}
+            {resumedFromBgNotice && (
+              <div
+                role="status"
+                className="border-t border-line bg-graphite px-3.5 py-1.5 font-mono text-[11px] text-bone"
+              >
+                {t("foregroundPausedNotice")}
+              </div>
+            )}
+
+            {/* Honest toll-avoidance limitation warning when provider cannot enforce toll exclusion */}
+            {route && route.avoidTolls && !route.tollAvoidanceEnforced && (
+              <div
+                role="status"
+                className="flex items-center gap-2 border-t border-signal bg-obsidian px-3.5 py-1.5 text-xs text-signal"
+              >
+                <AlertTriangle size={14} className="shrink-0" aria-hidden />
+                <span>{t("tollNotEnforcedWarning")}</span>
+              </div>
+            )}
+
+            {/* Reroute failure recovery banner (preserves active route) */}
             {rerouteError && phase === "navigating" && (
               <div
                 role="alert"
                 className="flex items-center justify-between gap-2 border-t border-signal bg-obsidian px-3.5 py-2 text-xs"
               >
-                <span className="text-signal">{t(errorKeyForCode(rerouteError))}</span>
+                <div className="min-w-0">
+                  <p className="text-signal">{t(errorKeyForCode(rerouteError))}</p>
+                  {reroutePaused && <p className="mt-0.5 text-ash">{t("reroutePausedHint")}</p>}
+                </div>
                 {position && destination && (
                   <button
                     type="button"
-                    onClick={() => void triggerReroute(position, destination)}
-                    className="min-h-8 shrink-0 border border-signal bg-signal px-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-obsidian"
+                    onClick={() => void triggerReroute(position, destination, true)}
+                    className="min-h-8 shrink-0 touch-manipulation select-none border border-signal bg-signal px-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-obsidian"
                   >
                     {t("rerouteRetry")}
                   </button>
@@ -1249,6 +1426,16 @@ export function NavigationScreen({
 
               {!routeLoading && route && (
                 <>
+                  {route.avoidTolls && !route.tollAvoidanceEnforced && (
+                    <div
+                      role="alert"
+                      className="mb-3 flex items-start gap-2 border border-signal bg-obsidian px-3 py-2 text-xs text-signal"
+                    >
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
+                      <span>{t("tollNotEnforcedWarning")}</span>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-3 gap-2 border border-line bg-obsidian p-3">
                     <div>
                       <div className="font-mono text-[10px] uppercase tracking-widest text-ash">{t("metricDistance")}</div>
@@ -1274,21 +1461,21 @@ export function NavigationScreen({
                     <button
                       type="button"
                       onClick={handleStartNavigation}
-                      className="min-h-12 flex-1 border border-acid bg-acid px-5 font-display text-2xl tracking-wider text-obsidian"
+                      className="min-h-12 flex-1 touch-manipulation select-none border border-acid bg-acid px-5 font-display text-2xl tracking-wider text-obsidian"
                     >
                       {t("startAction")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setStepsDrawerOpen((o) => !o)}
-                      className="min-h-12 border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
+                      className="min-h-12 touch-manipulation select-none border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
                     >
                       {t("previewSteps", { n: route.steps.length })}
                     </button>
                     <button
                       type="button"
                       onClick={handleCancelNavigation}
-                      className="min-h-12 border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-ash hover:text-bone"
+                      className="min-h-12 touch-manipulation select-none border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-ash hover:text-bone"
                     >
                       {t("cancelAction")}
                     </button>
@@ -1340,11 +1527,11 @@ export function NavigationScreen({
                 </span>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleStopGuidance}
-                  className="inline-flex min-h-10 items-center gap-1.5 border border-line bg-graphite px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
+                  className="inline-flex min-h-11 touch-manipulation select-none items-center gap-1.5 border border-line bg-graphite px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
                 >
                   <Square size={12} aria-hidden />
                   <span>{t("stopAction")}</span>
@@ -1352,7 +1539,7 @@ export function NavigationScreen({
                 <button
                   type="button"
                   onClick={handleCancelNavigation}
-                  className="inline-flex min-h-10 items-center gap-1.5 border border-signal bg-signal px-3.5 font-display text-base tracking-wide text-obsidian"
+                  className="inline-flex min-h-11 touch-manipulation select-none items-center gap-1.5 border border-signal bg-signal px-3.5 font-display text-base tracking-wide text-obsidian"
                 >
                   <X size={14} aria-hidden />
                   <span>{t("cancelAction")}</span>

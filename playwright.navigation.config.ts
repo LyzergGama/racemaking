@@ -31,6 +31,7 @@ export default defineConfig({
       env: {
         NAVIGATION_ROUTING_PROVIDER: "osrm",
         NAVIGATION_ROUTING_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
+        NAVIGATION_OSRM_MOTORCYCLE_PROFILE: "motorcycle",
         NAVIGATION_OSRM_SUPPORTS_EXCLUDE: "true",
         NAVIGATION_GEOCODER_PROVIDER: "photon",
         PHOTON_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,

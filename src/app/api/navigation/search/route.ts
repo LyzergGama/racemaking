@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { searchRequestSchema } from "@/features/navigation/types";
+import { z } from "zod";
+import { navigationDestinationSchema, searchRequestSchema } from "@/features/navigation/types";
 import { GeocodeError } from "@/lib/geocoding/types";
+import { navigationSearchBurstLimiter, readBoundedJsonBody } from "@/lib/navigation/rateLimit";
 import { parseCoordinateQuery, resolveNavigationGeocoder, toNavigationDestination } from "@/lib/navigation/search";
 import { rateLimiter } from "@/lib/rate-limit";
 
@@ -10,21 +12,20 @@ const NO_STORE_HEADERS = { "Cache-Control": "private, no-store, max-age=0" };
 
 function clientBucket(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return `nav:search:${fwd || "unknown"}`;
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  return `nav:search:${fwd || realIp || "unknown"}`;
 }
 
 export async function POST(req: NextRequest) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
+  const bodyRes = await readBoundedJsonBody(req);
+  if (!bodyRes.ok) {
     return NextResponse.json(
-      { code: "invalid_request", message: "Invalid JSON body" },
-      { status: 400, headers: NO_STORE_HEADERS },
+      { code: "invalid_request", message: bodyRes.message },
+      { status: bodyRes.status, headers: NO_STORE_HEADERS },
     );
   }
 
-  const parsed = searchRequestSchema.safeParse(body);
+  const parsed = searchRequestSchema.safeParse(bodyRes.data);
   if (!parsed.success) {
     return NextResponse.json(
       { code: "invalid_request", message: "Invalid search query" },
@@ -37,11 +38,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ results: [coordHit] }, { status: 200, headers: NO_STORE_HEADERS });
   }
 
-  const limit = await rateLimiter.check("navigation_search", clientBucket(req));
-  if (!limit.allowed) {
+  const bucket = clientBucket(req);
+  const [sharedLimit, burstLimit] = await Promise.all([
+    rateLimiter.check("navigation_search", bucket),
+    Promise.resolve(navigationSearchBurstLimiter.check(bucket)),
+  ]);
+  if (!sharedLimit.allowed || !burstLimit.allowed) {
     return NextResponse.json(
       { code: "rate_limited", message: "Too many search requests" },
-      { status: 429, headers: NO_STORE_HEADERS },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          ...(burstLimit.retryAfterS > 0 ? { "Retry-After": String(burstLimit.retryAfterS) } : {}),
+        },
+      },
     );
   }
 
@@ -61,10 +72,15 @@ export async function POST(req: NextRequest) {
         : undefined,
       signal: AbortSignal.timeout(8_000),
     });
-    return NextResponse.json(
-      { results: raw.map(toNavigationDestination) },
-      { status: 200, headers: NO_STORE_HEADERS },
-    );
+    const normalized = raw.map(toNavigationDestination);
+    const validated = z.array(navigationDestinationSchema).safeParse(normalized);
+    if (!validated.success) {
+      return NextResponse.json(
+        { code: "provider_unavailable", message: "Destination search returned malformed data" },
+        { status: 502, headers: NO_STORE_HEADERS },
+      );
+    }
+    return NextResponse.json({ results: validated.data }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (err) {
     if (err instanceof GeocodeError && err.status === 429) {
       return NextResponse.json(

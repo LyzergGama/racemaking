@@ -1,6 +1,7 @@
 import { PhotonProvider } from "@/lib/geocoding/photon";
 import { GeocodeError, type GeocodingProvider, type GeocodeResult, type SearchOptions } from "@/lib/geocoding/types";
 import type { NavigationDestination } from "@/features/navigation/types";
+import { parseSafeProviderBaseUrl } from "./rateLimit";
 
 /**
  * Replaceable server-side destination search layer for In-App GPS Navigation.
@@ -32,17 +33,6 @@ export function parseCoordinateQuery(query: string): NavigationDestination | nul
   };
 }
 
-function parseHttpBaseUrl(raw: string | undefined): string | null {
-  if (!raw || !raw.trim()) return null;
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    return u.toString().replace(/\/$/, "");
-  } catch {
-    return null;
-  }
-}
-
 export class MapTilerGeocodingProvider implements GeocodingProvider {
   readonly id = "maptiler";
 
@@ -60,29 +50,45 @@ export class MapTilerGeocodingProvider implements GeocodingProvider {
       params.set("proximity", `${opts.proximity.lon.toFixed(5)},${opts.proximity.lat.toFixed(5)}`);
     }
     const url = `${base}/geocoding/${encodeURIComponent(query)}.json?${params}`;
-    const res = await (this.opts.fetchImpl ?? fetch)(url, {
-      signal: opts.signal,
-      headers: { Accept: "application/json" },
-    });
+    let res: Response;
+    try {
+      res = await (this.opts.fetchImpl ?? fetch)(url, {
+        signal: opts.signal,
+        redirect: "error",
+        headers: { Accept: "application/json" },
+      });
+    } catch {
+      throw new GeocodeError("maptiler unreachable", 502);
+    }
     if (!res.ok) {
       // Never include URL or key in error message
       throw new GeocodeError(`maptiler responded ${res.status}`, res.status);
     }
-    const json = (await res.json()) as {
+    let json: {
       features?: Array<{
         id?: string;
         place_name?: string;
         text?: string;
-        center?: [number, number];
-        geometry?: { coordinates?: [number, number] };
+        center?: number[];
+        geometry?: { coordinates?: number[] };
       }>;
     };
+    try {
+      json = (await res.json()) as typeof json;
+    } catch {
+      throw new GeocodeError("maptiler returned invalid JSON", 502);
+    }
     return (json.features ?? []).flatMap((f) => {
       const c = f.center ?? f.geometry?.coordinates;
-      if (!c || c.length < 2 || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return [];
+      if (!Array.isArray(c) || c.length < 2) return [];
+      const lon = Number(c[0]);
+      const lat = Number(c[1]);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return [];
+      }
       const label = (f.place_name ?? f.text ?? "").trim();
       if (!label) return [];
-      return [{ label, lat: c[1], lon: c[0], source: "maptiler", placeId: f.id }];
+      return [{ label, lat, lon, source: "maptiler", placeId: f.id }];
     });
   }
 }
@@ -95,7 +101,7 @@ export function resolveNavigationGeocoder(
   if (explicit === "disabled") return null;
 
   const maptilerKey = (e.MAPTILER_API_KEY ?? "").trim() || undefined;
-  const photonBase = parseHttpBaseUrl(e.PHOTON_BASE_URL);
+  const photonBase = parseSafeProviderBaseUrl(e.PHOTON_BASE_URL);
 
   if (explicit === "maptiler") {
     return maptilerKey ? new MapTilerGeocodingProvider({ apiKey: maptilerKey, fetchImpl }) : null;

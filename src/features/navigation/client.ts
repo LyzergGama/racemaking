@@ -21,6 +21,7 @@ export interface NavigationApiClient {
 const VALID_ERROR_CODES = new Set<NavigationErrorCode>([
   "routing_not_configured",
   "geocoder_not_configured",
+  "motorcycle_profile_unsupported",
   "no_route_found",
   "provider_unavailable",
   "network_error",

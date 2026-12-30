@@ -1,5 +1,5 @@
 import { haversineM } from "@/lib/geo/distance";
-import { bearingDeg, normalizeHeading } from "./geo";
+import { bearingDeg, normalizeHeading, smoothHeadingDeg } from "./geo";
 import type { GpsSignalState, LivePosition } from "./types";
 
 /**
@@ -17,13 +17,20 @@ import type { GpsSignalState, LivePosition } from "./types";
  */
 
 export const NAV_GPS_LOCKED_ACCURACY_M = 20;
+export const NAV_GPS_MAX_USABLE_ACCURACY_M = 500;
 export const NAV_GPS_STALE_TIMEOUT_MS = 12_000;
-const COURSE_HEADING_MIN_DISPLACEMENT_M = 3.0;
+export const NAV_GPS_MAX_FIX_AGE_MS = 15_000;
+export const NAV_GPS_MAX_FUTURE_SKEW_MS = 10_000;
+export const NAV_GPS_MAX_PLAUSIBLE_SPEED_MPS = 75; // 270 km/h upper plausibility bound
+const COURSE_HEADING_MIN_SPEED_MPS = 1.5; // ~5.4 km/h
+const COURSE_HEADING_MAX_ACCURACY_M = 35;
+const CONSECUTIVE_JUMP_REACQUIRE = 3;
 
 export type NavigationGpsEnv = {
   isSecureContext: boolean;
   geolocation: Pick<Geolocation, "watchPosition" | "clearWatch"> | null;
   nowMono: () => number;
+  nowWall?: () => number;
   addVisibilityListener?: (fn: () => void) => () => void;
   isHidden?: () => boolean;
   addOrientationListener?: (fn: (headingDeg: number) => void) => () => void;
@@ -69,6 +76,7 @@ function defaultNavGpsEnv(): NavigationGpsEnv {
     isSecureContext: win ? Boolean(win.isSecureContext) : false,
     geolocation: nav?.geolocation ?? null,
     nowMono: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
+    nowWall: () => Date.now(),
     addVisibilityListener: doc
       ? (fn: () => void) => {
           doc.addEventListener("visibilitychange", fn);
@@ -93,9 +101,12 @@ export function startNavigationGps(
     return { stop: () => undefined };
   }
 
+  const nowWall = env.nowWall ?? (() => Date.now());
   let stopped = false;
   let prevPos: LivePosition | null = null;
   let compassHeadingDeg: number | null = null;
+  let consecutiveJumpCount = 0;
+  let lastJumpCoord: [number, number] | null = null;
 
   const removeOrientation = env.addOrientationListener?.((deg) => {
     compassHeadingDeg = deg;
@@ -109,42 +120,110 @@ export function startNavigationGps(
       const lat = raw.coords.latitude;
       const lng = raw.coords.longitude;
       const accuracyM = raw.coords.accuracy;
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(accuracyM) || accuracyM < 0) {
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180 ||
+        !Number.isFinite(accuracyM) ||
+        accuracyM < 0 ||
+        accuracyM > NAV_GPS_MAX_USABLE_ACCURACY_M
+      ) {
         callbacks.onSignalError("lost");
         return;
       }
 
-      const monoMs = env.nowMono();
-      const timestampMs = Number.isFinite(raw.timestamp) && raw.timestamp > 0 ? raw.timestamp : Date.now();
+      const wallNow = nowWall();
+      const rawTs = Number.isFinite(raw.timestamp) && raw.timestamp > 0 ? raw.timestamp : wallNow;
+      // Reject cached/stale OS fixes (e.g., stale fix delivered immediately after unlocking screen)
+      if (wallNow - rawTs > NAV_GPS_MAX_FIX_AGE_MS || rawTs - wallNow > NAV_GPS_MAX_FUTURE_SKEW_MS) {
+        return;
+      }
 
-      // Speed: prefer native GNSS speed when present, else derive from consecutive fixes
-      let speedMps: number | null =
-        typeof raw.coords.speed === "number" && Number.isFinite(raw.coords.speed) && raw.coords.speed >= 0
+      const monoMs = env.nowMono();
+      let displacementM = 0;
+      let dtS = 0;
+
+      // Multipath / teleport spike rejection (with 3-fix coherent re-acquisition after tunnels)
+      if (prevPos) {
+        displacementM = haversineM([prevPos.lng, prevPos.lat], [lng, lat]);
+        dtS = Math.max(0, (monoMs - prevPos.monoMs) / 1000);
+        const impliedSpeed = dtS > 0.05 ? displacementM / dtS : displacementM;
+        const jumpFloorM = Math.max(80, accuracyM + prevPos.accuracyM);
+        if (dtS < 30 && displacementM > jumpFloorM && impliedSpeed > NAV_GPS_MAX_PLAUSIBLE_SPEED_MPS) {
+          if (lastJumpCoord && haversineM(lastJumpCoord, [lng, lat]) <= 150) {
+            consecutiveJumpCount += 1;
+          } else {
+            consecutiveJumpCount = 1;
+          }
+          lastJumpCoord = [lng, lat];
+          if (consecutiveJumpCount < CONSECUTIVE_JUMP_REACQUIRE) {
+            // Drop single/double multipath jump outliers without corrupting HUD or tracker
+            return;
+          }
+          // 3 coherent fixes at new location -> genuine post-tunnel relocation; reset continuity baseline
+          prevPos = null;
+          displacementM = 0;
+          dtS = 0;
+        }
+        consecutiveJumpCount = 0;
+        lastJumpCoord = null;
+      }
+
+      // Speed: prefer plausible native GNSS speed; otherwise derive conservatively above noise floor
+      const nativeSpeed =
+        typeof raw.coords.speed === "number" &&
+        Number.isFinite(raw.coords.speed) &&
+        raw.coords.speed >= 0 &&
+        raw.coords.speed <= NAV_GPS_MAX_PLAUSIBLE_SPEED_MPS
           ? raw.coords.speed
           : null;
 
-      let displacementM = 0;
-      if (prevPos) {
-        displacementM = haversineM([prevPos.lng, prevPos.lat], [lng, lat]);
-        const dtS = (monoMs - prevPos.monoMs) / 1000;
-        if (speedMps === null && dtS > 0.2) {
-          speedMps = displacementM / dtS;
+      let speedMps: number | null = nativeSpeed;
+      if (speedMps === null && prevPos && dtS >= 0.5) {
+        const noiseFloorM = Math.max(3, accuracyM * 0.4);
+        if (displacementM > noiseFloorM) {
+          const derived = displacementM / dtS;
+          speedMps = derived <= NAV_GPS_MAX_PLAUSIBLE_SPEED_MPS ? derived : null;
+        } else {
+          speedMps = 0;
         }
       }
 
-      // Heading priority: native GNSS heading (when moving) -> course-over-ground -> previous heading / device compass
-      let headingDeg: number | null =
+      // Light EMA smoothing on continuous speed to tame 1 Hz GNSS jitter without noticeable lag
+      if (speedMps !== null && prevPos?.speedMps !== null && prevPos && dtS > 0 && dtS <= 5) {
+        speedMps = speedMps * 0.65 + prevPos.speedMps * 0.35;
+      }
+
+      // Heading priority:
+      //   1. Native GNSS heading when moving >= 1.5 m/s
+      //   2. Course-over-ground when displacement clears combined accuracy jitter & moving >= 1.5 m/s
+      //   3. Absolute device compass when stationary/slow, or last observed heading (never fabricated)
+      let rawHeadingDeg: number | null =
         typeof raw.coords.heading === "number" &&
         Number.isFinite(raw.coords.heading) &&
         raw.coords.heading >= 0 &&
-        (speedMps === null || speedMps >= 1.0)
+        (speedMps === null || speedMps >= COURSE_HEADING_MIN_SPEED_MPS)
           ? normalizeHeading(raw.coords.heading)
           : null;
 
-      if (headingDeg === null && prevPos && displacementM >= COURSE_HEADING_MIN_DISPLACEMENT_M) {
-        headingDeg = bearingDeg([prevPos.lng, prevPos.lat], [lng, lat]);
+      if (rawHeadingDeg === null && prevPos && accuracyM <= COURSE_HEADING_MAX_ACCURACY_M) {
+        const minDispM = Math.max(5, Math.min(20, (accuracyM + prevPos.accuracyM) * 0.45));
+        const movingFastEnough = speedMps !== null ? speedMps >= COURSE_HEADING_MIN_SPEED_MPS : dtS > 0 && displacementM / dtS >= COURSE_HEADING_MIN_SPEED_MPS;
+        if (displacementM >= minDispM && movingFastEnough) {
+          rawHeadingDeg = bearingDeg([prevPos.lng, prevPos.lat], [lng, lat]);
+        }
       }
-      if (headingDeg === null) {
+
+      let headingDeg: number | null;
+      if (rawHeadingDeg !== null) {
+        headingDeg =
+          prevPos?.headingDeg !== null && prevPos && dtS > 0 && dtS <= 4
+            ? smoothHeadingDeg(prevPos.headingDeg, rawHeadingDeg, 0.7)
+            : rawHeadingDeg;
+      } else {
         headingDeg = compassHeadingDeg ?? prevPos?.headingDeg ?? null;
       }
 
@@ -154,7 +233,7 @@ export function startNavigationGps(
         accuracyM: Math.round(accuracyM * 10) / 10,
         headingDeg,
         speedMps,
-        timestampMs,
+        timestampMs: rawTs,
         monoMs,
       };
       prevPos = pos;
@@ -196,22 +275,35 @@ export type NavigationWakeLockHandle = {
   release: () => Promise<void>;
 };
 
-type WakeLockSentinelLike = { release: () => Promise<void> };
+type WakeLockSentinelLike = {
+  release: () => Promise<void>;
+  addEventListener?: (type: "release", listener: () => void) => void;
+  removeEventListener?: (type: "release", listener: () => void) => void;
+};
 type WakeLockNavLike = { wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinelLike> } };
 
-/** Prevents screen sleep during active navigation where supported; degrades gracefully with active=false. */
+/**
+ * Prevents screen sleep during active navigation where supported; degrades gracefully with active=false.
+ * Subscribes to sentinel `release` events so external OS releases (low power / screen lock) update state
+ * accurately and allow clean re-acquisition on foreground resume.
+ */
 export async function requestNavigationWakeLock(
   nav: WakeLockNavLike | null = typeof navigator !== "undefined" ? (navigator as unknown as WakeLockNavLike) : null,
+  onExternalRelease?: () => void,
 ): Promise<NavigationWakeLockHandle> {
   if (!nav?.wakeLock || typeof nav.wakeLock.request !== "function") {
     return { supported: false, active: false, release: async () => undefined };
   }
   try {
     const sentinel = await nav.wakeLock.request("screen");
-    return {
+    let manuallyReleased = false;
+    const handle: NavigationWakeLockHandle = {
       supported: true,
       active: true,
       release: async () => {
+        manuallyReleased = true;
+        handle.active = false;
+        sentinel.removeEventListener?.("release", onSentinelRelease);
         try {
           await sentinel.release();
         } catch {
@@ -219,6 +311,14 @@ export async function requestNavigationWakeLock(
         }
       },
     };
+    const onSentinelRelease = () => {
+      handle.active = false;
+      if (!manuallyReleased) {
+        onExternalRelease?.();
+      }
+    };
+    sentinel.addEventListener?.("release", onSentinelRelease);
+    return handle;
   } catch {
     return { supported: true, active: false, release: async () => undefined };
   }

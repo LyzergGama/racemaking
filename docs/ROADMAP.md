@@ -463,7 +463,7 @@ The web application remains the primary development target.
 Deployment does not mean public-launch readiness.
 
 ### Security and abuse prevention
-- Replace the current no-op rate limiter with a real implementation (Q7, ADR 0009 D8), covering both Next.js API routes (including `/api/navigation/route` and `/api/navigation/search` per ADR 0020) and edge/gateway or database-level protection for direct PostgREST RPC calls such as `sessions_nearby` and Phase 8 timing RPCs like `submit_lap_attempt` (a Next.js-only limiter can be bypassed for PostgREST; see ADR 0018, ADR 0019).
+- Replace the current no-op rate limiter with a real distributed implementation (Q7, ADR 0009 D8), covering both Next.js API routes (including `/api/navigation/route` and `/api/navigation/search` per ADR 0020, which currently pair `NoopRateLimiter` with a per-instance in-memory burst guard only) and edge/gateway or database-level protection for direct PostgREST RPC calls such as `sessions_nearby` and Phase 8 timing RPCs like `submit_lap_attempt` (a Next.js-only limiter can be bypassed for PostgREST; see ADR 0018, ADR 0019).
 - Enforce rate-limit policies.
 - Review authentication and signup protections.
 - Verify RLS policies and RPC permissions.

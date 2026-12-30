@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/id.json";
-import type { NavigationApiClient } from "./client";
+import type { NavApiResult, NavigationApiClient } from "./client";
 import type { NavigationGpsCallbacks, NavigationGpsHandle, NavigationWakeLockHandle } from "./gps";
 import { NavigationScreen } from "./NavigationScreen";
 import type { LivePosition, NavigationDestination, NavigationRoute } from "./types";
@@ -21,6 +21,7 @@ const ROUTE_A: NavigationRoute = {
   provider: "osrm",
   profile: "motorcycle",
   avoidTolls: true,
+  tollAvoidanceEnforced: true,
   distanceM: 1105,
   durationS: 120,
   coordinates: [
@@ -78,6 +79,7 @@ const ROUTE_REROUTED: NavigationRoute = {
   provider: "osrm",
   profile: "motorcycle",
   avoidTolls: true,
+  tollAvoidanceEnforced: true,
   distanceM: 980,
   durationS: 95,
   coordinates: [
@@ -154,7 +156,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("NavigationScreen UI integration", () => {
+describe("NavigationScreen UI integration & acceptance regression suite", () => {
   it("shows GPS permission denied alert and allows retrying GPS", async () => {
     const user = userEvent.setup();
     let gpsStarts = 0;
@@ -205,7 +207,6 @@ describe("NavigationScreen UI integration", () => {
     let routeCall = 0;
     const calculateRoute = vi.fn(async (req: Parameters<NavigationApiClient["calculateRoute"]>[0]) => {
       routeCall += 1;
-      // 3rd call is the automatic reroute after going off-route
       if (routeCall >= 3) {
         return { ok: true as const, data: ROUTE_REROUTED };
       }
@@ -229,13 +230,11 @@ describe("NavigationScreen UI integration", () => {
       />,
     );
 
-    // 1. Lock live GPS position
     act(() => {
       gpsCb!.onPosition(makeFix(106.85, -6.535, 1000), "locked");
     });
     expect(screen.getByText(/GPS ±6 m/i)).toBeTruthy();
 
-    // 2. Search and select destination
     const input = screen.getByRole("textbox", { name: /Cari tujuan/i });
     await user.type(input, "Sentul");
     await user.click(screen.getByRole("button", { name: /^CARI$/i }));
@@ -243,14 +242,12 @@ describe("NavigationScreen UI integration", () => {
     const resultBtn = await screen.findByRole("button", { name: /Sirkuit Internasional Sentul/i });
     await user.click(resultBtn);
 
-    // 3. Route preview loads with distance, duration, ETA
     await waitFor(() => {
       expect(screen.getByTestId("preview-distance").textContent).toBe("1,1 km");
     });
     expect(screen.getByTestId("preview-duration").textContent).toBe("2 mnt");
     expect(calculateRoute).toHaveBeenCalledTimes(1);
 
-    // 4. Switch to car mode -> recalculates route with profile="car", avoidTolls=false
     await user.click(screen.getByRole("button", { name: /Mobil/i }));
     await waitFor(() => {
       expect(calculateRoute).toHaveBeenCalledTimes(2);
@@ -260,19 +257,17 @@ describe("NavigationScreen UI integration", () => {
       expect.any(AbortSignal),
     );
 
-    // 5. Start navigation -> acquires Wake Lock & shows turn-by-turn HUD
     await user.click(screen.getByRole("button", { name: /MULAI NAVIGASI/i }));
     expect(wakeLockRequester).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("nav-maneuver-instruction").textContent).toContain("Belok kiri ke Jl. MH Thamrin");
     expect(screen.getByTestId("nav-speed-kmh").textContent).toBe("43");
 
-    // 6. Move along route -> remaining distance decreases
     act(() => {
       gpsCb!.onPosition(makeFix(106.8525, -6.535, 3000, 15, 90), "locked");
     });
     expect(screen.getByTestId("nav-speed-kmh").textContent).toBe("54");
 
-    // 7. Deviate > 150 m off-route for >= 4 s -> triggers automatic rerouting to ROUTE_REROUTED
+    // Deviate > 150 m off-route for >= 4 s -> automatic rerouting to ROUTE_REROUTED
     act(() => {
       gpsCb!.onPosition(makeFix(106.8525, -6.5365, 5000, 12, 180), "locked");
     });
@@ -287,7 +282,10 @@ describe("NavigationScreen UI integration", () => {
       expect(screen.getByTestId("nav-maneuver-instruction").textContent).toContain("Belok kanan ke Jl. Baru Sirkuit");
     });
 
-    // 8. Drive to destination -> transitions to Arrived & releases Wake Lock
+    // Advance along rerouted path then arrive within 35 m -> arrival & Wake Lock release
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.855, -6.5335, 20_000, 12, 0), "locked");
+    });
     act(() => {
       gpsCb!.onPosition(makeFix(106.855, -6.53005, 30_000, 3, 0), "locked");
     });
@@ -295,7 +293,7 @@ describe("NavigationScreen UI integration", () => {
     expect(wakeRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("supports distinct Stop (returns to preview) and Cancel (returns to idle) actions plus routing error alerts", async () => {
+  it("shows explicit warnings for unsupported motorcycle routing and unenforced toll avoidance, and supports Stop vs Cancel", async () => {
     const user = userEvent.setup();
     let gpsCb: NavigationGpsCallbacks | null = null;
     const gpsStarter = (cb: NavigationGpsCallbacks): NavigationGpsHandle => {
@@ -315,8 +313,8 @@ describe("NavigationScreen UI integration", () => {
       searchDestinations: vi.fn(async () => ({ ok: true as const, data: [DEST] })),
       calculateRoute: vi
         .fn()
-        .mockResolvedValueOnce({ ok: false, code: "routing_not_configured" })
-        .mockResolvedValueOnce({ ok: true, data: ROUTE_A }),
+        .mockResolvedValueOnce({ ok: false, code: "motorcycle_profile_unsupported" })
+        .mockResolvedValueOnce({ ok: true, data: { ...ROUTE_A, tollAvoidanceEnforced: false } }),
     };
 
     wrap(
@@ -336,14 +334,14 @@ describe("NavigationScreen UI integration", () => {
     await user.click(screen.getByRole("button", { name: /^CARI$/i }));
     await user.click(await screen.findByRole("button", { name: /Sirkuit Internasional Sentul/i }));
 
-    // First route call fails with routing_not_configured -> clear alert shown
-    expect(await screen.findByText(/Layanan perhitungan rute belum dikonfigurasi/i)).toBeTruthy();
+    expect(await screen.findByText(/belum menyediakan profil khusus sepeda motor/i)).toBeTruthy();
 
-    // Retry succeeds -> Start -> Stop returns to preview -> Cancel returns to idle
     await user.click(screen.getByRole("button", { name: /Coba hitung ulang/i }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /MULAI NAVIGASI/i })).toBeTruthy();
     });
+    // Honest warning because tollAvoidanceEnforced === false
+    expect(screen.getByText(/tidak mendukung filter hindari tol/i)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: /MULAI NAVIGASI/i }));
     await user.click(screen.getByRole("button", { name: /Hentikan/i }));
@@ -353,5 +351,137 @@ describe("NavigationScreen UI integration", () => {
     await user.click(screen.getByRole("button", { name: /MULAI NAVIGASI/i }));
     await user.click(screen.getByRole("button", { name: /^Batal$/i }));
     expect(screen.getByRole("textbox", { name: /Cari tujuan/i })).toBeTruthy();
+  });
+
+  it("prevents stale preview responses, cancels in-flight reroutes on return to original route, pauses on permanent failure, and re-acquires Wake Lock after external release", async () => {
+    const user = userEvent.setup();
+    let gpsCb: NavigationGpsCallbacks | null = null;
+    const gpsStarter = (cb: NavigationGpsCallbacks): NavigationGpsHandle => {
+      gpsCb = cb;
+      return { stop: vi.fn() };
+    };
+
+    let externalWakeRelease: (() => void) | undefined;
+    const wakeLockRequester = vi.fn(
+      async (_nav: unknown, onExtRel?: () => void): Promise<NavigationWakeLockHandle> => {
+        externalWakeRelease = onExtRel;
+        return { supported: true, active: true, release: vi.fn(async () => undefined) };
+      },
+    );
+
+    // Deferred resolvers to simulate out-of-order network responses!
+    let resolveSlowFirstRoute!: (v: NavApiResult<NavigationRoute>) => void;
+    let resolveSlowReroute!: (v: NavApiResult<NavigationRoute>) => void;
+    let callIdx = 0;
+
+    const calculateRoute = vi.fn(async (req: Parameters<NavigationApiClient["calculateRoute"]>[0]) => {
+      callIdx += 1;
+      if (callIdx === 1) {
+        return new Promise<NavApiResult<NavigationRoute>>((resolve) => {
+          resolveSlowFirstRoute = resolve;
+        });
+      }
+      if (callIdx === 2) {
+        // Newer car route resolves fast BEFORE older motorcycle route!
+        return { ok: true as const, data: { ...ROUTE_A, profile: req.profile, distanceM: 2200 } };
+      }
+      if (callIdx === 3) {
+        // Slow in-flight reroute that should be cancelled when rider returns to original route!
+        return new Promise<NavApiResult<NavigationRoute>>((resolve) => {
+          resolveSlowReroute = resolve;
+        });
+      }
+      // Subsequent reroute returns permanent no_route_found -> pauses auto-rerouting & preserves active route
+      return { ok: false as const, code: "no_route_found" as const };
+    });
+
+    const apiClient: NavigationApiClient = {
+      searchDestinations: vi.fn(async () => ({ ok: true as const, data: [DEST] })),
+      calculateRoute,
+    };
+
+    wrap(
+      <NavigationScreen
+        provider={null}
+        apiClient={apiClient}
+        gpsStarter={gpsStarter}
+        wakeLockRequester={wakeLockRequester}
+      />,
+    );
+
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.85, -6.535, 1000), "locked");
+    });
+
+    await user.type(screen.getByRole("textbox", { name: /Cari tujuan/i }), "Sentul");
+    await user.click(screen.getByRole("button", { name: /^CARI$/i }));
+    await user.click(await screen.findByRole("button", { name: /Sirkuit Internasional Sentul/i }));
+
+    // Immediately switch to Mobil before call #1 resolves -> call #2 resolves with 2,2 km
+    await user.click(screen.getByRole("button", { name: /Mobil/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("preview-distance").textContent).toBe("2,2 km");
+    });
+
+    // Now stale call #1 resolves with 1,1 km -> MUST NOT overwrite newer 2,2 km route!
+    await act(async () => {
+      resolveSlowFirstRoute({ ok: true, data: ROUTE_A });
+    });
+    expect(screen.getByTestId("preview-distance").textContent).toBe("2,2 km");
+
+    // Start navigation -> Wake Lock acquired
+    await user.click(screen.getByRole("button", { name: /MULAI NAVIGASI/i }));
+    expect(wakeLockRequester).toHaveBeenCalledTimes(1);
+
+    // Simulate OS externally releasing Wake Lock -> state updates, then visibility return re-acquires it!
+    act(() => {
+      externalWakeRelease?.();
+    });
+    expect(screen.getByText(/Wake Lock tidak aktif/i)).toBeTruthy();
+
+    act(() => {
+      gpsCb!.onVisibilityChange?.(false);
+    });
+    await waitFor(() => {
+      expect(wakeLockRequester).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByText(/Browser kembali ke depan/i)).toBeTruthy();
+
+    // Go off-route -> call #3 in flight ("Menghitung ulang rute…")
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.8525, -6.5365, 5000, 12, 180), "locked");
+      gpsCb!.onPosition(makeFix(106.8526, -6.5365, 9500, 12, 90), "locked");
+    });
+    await waitFor(() => {
+      expect(calculateRoute).toHaveBeenCalledTimes(3);
+    });
+    expect(screen.getByText(/Menghitung ulang rute/i)).toBeTruthy();
+
+    // Rider immediately returns onto original route (2 fixes on-route) -> cancels in-flight reroute!
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.8525, -6.535, 11_000, 12, 90), "locked");
+      gpsCb!.onPosition(makeFix(106.8528, -6.535, 12_000, 12, 90), "locked");
+    });
+    expect(screen.queryByText(/Menghitung ulang rute/i)).toBeNull();
+
+    // Late stale response from cancelled call #3 arrives -> MUST NOT replace original route!
+    await act(async () => {
+      resolveSlowReroute({ ok: true, data: ROUTE_REROUTED });
+    });
+    expect(screen.getByTestId("nav-maneuver-instruction").textContent).toContain("Belok kiri ke Jl. MH Thamrin");
+
+    // Go off-route again after cooldown -> call #4 fails with permanent no_route_found -> preserves active route & pauses auto-reroute
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.8525, -6.5368, 25_000, 12, 180), "locked");
+      gpsCb!.onPosition(makeFix(106.8526, -6.5368, 29_500, 12, 90), "locked");
+    });
+    await waitFor(() => {
+      expect(calculateRoute).toHaveBeenCalledTimes(4);
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Hitung ulang otomatis dijeda/i)).toBeTruthy();
+    });
+    // Original active route instruction stays intact!
+    expect(screen.getByTestId("nav-maneuver-instruction").textContent).toContain("Belok kiri ke Jl. MH Thamrin");
   });
 });

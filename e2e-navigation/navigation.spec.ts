@@ -128,7 +128,7 @@ test.describe("In-App GPS Navigation (Full-Stack E2E)", () => {
     await page.getByRole("button", { name: /MULAI NAVIGASI/i }).click();
     await expect(page.getByTestId("nav-maneuver-instruction")).toContainText("Belok kiri ke Jl. MH Thamrin");
     await expect(page.getByTestId("nav-speed-kmh")).toHaveText("43");
-    await expect(page.getByText(/Layar tetap menyala aktif/i)).toBeVisible();
+    await expect(page.getByText(/Layar tetap menyala/i)).toBeVisible();
 
     // Toggle Compass 3D <-> 2D
     const compassBtn = page.getByRole("button", { name: /Kompas/i });
@@ -136,43 +136,69 @@ test.describe("In-App GPS Navigation (Full-Stack E2E)", () => {
     await compassBtn.click();
     await expect(compassBtn).toContainText("N↑");
 
-    // 4. Advance along route -> speed updates
+    // 4. Advance plausibly along route (55 m step) -> smoothed speedometer increases
     await page.evaluate(() => {
-      (window as unknown as { __navPushFix: (f: object) => void }).__navPushFix({
-        lat: -6.535,
-        lng: 106.8525,
-        speed: 16,
-        heading: 90,
-      });
+      const push = (window as unknown as { __navPushFix: (f: object) => void }).__navPushFix;
+      push({ lat: -6.535, lng: 106.8505, speed: 16, heading: 90 });
     });
-    await expect(page.getByTestId("nav-speed-kmh")).toHaveText("58");
+    await expect(page.getByTestId("nav-speed-kmh")).toHaveText("53");
 
-    // 5. Deviate ~200 m south off-route for >= 3 fixes -> automatic rerouting to ROUTE_REROUTED!
-    for (let i = 0; i < 3; i += 1) {
-      await page.evaluate((idx) => {
+    // 4b. Inject single 1 km multipath teleport directly onto destination -> MUST be rejected (no false arrival!)
+    await page.evaluate(() => {
+      const push = (window as unknown as { __navPushFix: (f: object) => void }).__navPushFix;
+      push({ lat: -6.53005, lng: 106.855, speed: 2, heading: 0 });
+    });
+    await expect(page.getByText("TIBA DI TUJUAN", { exact: true })).toHaveCount(0);
+
+    // 5. Deviate ~200 m south off-route across 6 coherent fixes (simulating realistic turn off-route + recovery) -> automatic rerouting to ROUTE_REROUTED!
+    const offRouteSteps = [
+      { lat: -6.5356, lng: 106.8508 },
+      { lat: -6.5362, lng: 106.8514 },
+      { lat: -6.5368, lng: 106.8520 },
+      { lat: -6.5368, lng: 106.8524 },
+      { lat: -6.5368, lng: 106.8526 },
+      { lat: -6.5368, lng: 106.8528 },
+    ];
+    for (const pt of offRouteSteps) {
+      await page.evaluate((p) => {
         (window as unknown as { __navPushFix: (f: object) => void }).__navPushFix({
-          lat: -6.5368,
-          lng: 106.8525 + idx * 0.0001,
+          lat: p.lat,
+          lng: p.lng,
           speed: 12,
           heading: 180,
         });
-      }, i);
+      }, pt);
     }
 
     await expect(page.getByTestId("nav-maneuver-instruction")).toContainText("Belok kanan ke Jl. Baru Sirkuit", {
       timeout: 8000,
     });
 
-    // 6. Drive to destination -> Arrival confirmation + Wake Lock released
-    await page.evaluate(() => {
-      (window as unknown as { __navPushFix: (f: object) => void }).__navPushFix({
-        lat: -6.53005,
-        lng: 106.855,
-        speed: 2,
-        heading: 0,
-      });
-    });
-    await expect(page.getByText(/TIBA DI TUJUAN/i)).toBeVisible();
+    // 6. Drive plausibly along rerouted path in ~70 m increments to destination -> Arrival confirmation + Wake Lock released
+    const approachSteps = [
+      { lat: -6.5368, lng: 106.8535, heading: 90, speed: 12 },
+      { lat: -6.5368, lng: 106.8543, heading: 90, speed: 12 },
+      { lat: -6.5368, lng: 106.855, heading: 90, speed: 10 },
+      { lat: -6.5362, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5356, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.535, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5344, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5338, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5332, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5326, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.532, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5314, lng: 106.855, heading: 0, speed: 12 },
+      { lat: -6.5308, lng: 106.855, heading: 0, speed: 8 },
+      { lat: -6.5303, lng: 106.855, heading: 0, speed: 5 },
+      { lat: -6.53005, lng: 106.855, heading: 0, speed: 2 },
+    ];
+    for (const pt of approachSteps) {
+      await page.evaluate((p) => {
+        (window as unknown as { __navPushFix: (f: object) => void }).__navPushFix(p);
+      }, pt);
+    }
+
+    await expect(page.getByText("TIBA DI TUJUAN", { exact: true })).toBeVisible();
     const releases = await page.evaluate(() =>
       (window as unknown as { __navWakeReleaseCount: () => number }).__navWakeReleaseCount(),
     );

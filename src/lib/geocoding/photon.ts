@@ -26,15 +26,23 @@ export class PhotonProvider implements GeocodingProvider {
       params.set("lon", opts.proximity.lon.toFixed(5));
     }
     const url = `${base}/api/?${params}`;
-    const res = await this.throttle(() => (this.o.fetchImpl ?? fetch)(url, { signal: opts.signal, headers: { Accept: "application/json", "User-Agent": this.o.userAgent ?? "RaceMAKING-dev" } }));
+    const res = await this.throttle(() => (this.o.fetchImpl ?? fetch)(url, { signal: opts.signal, redirect: "error", headers: { Accept: "application/json", "User-Agent": this.o.userAgent ?? "RaceMAKING-dev" } }));
     if (!res.ok) throw new GeocodeError(`photon responded ${res.status}`, res.status);
-    const json = (await res.json()) as { features?: { geometry?: { coordinates?: number[] }; properties?: Record<string, string | undefined> }[] };
+    let json: { features?: { geometry?: { coordinates?: number[] }; properties?: Record<string, string | undefined> }[] };
+    try {
+      json = (await res.json()) as typeof json;
+    } catch {
+      throw new GeocodeError("photon returned invalid JSON", 502);
+    }
     return (json.features ?? []).flatMap((f) => {
       const c = f.geometry?.coordinates, p = f.properties ?? {};
-      if (!c || c.length < 2) return [];
+      if (!Array.isArray(c) || c.length < 2) return [];
+      const lon = Number(c[0]), lat = Number(c[1]);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) return [];
       const street = [p.street, p.housenumber].filter(Boolean).join(" ");
       const label = [p.name, street, p.district, p.city, p.state, p.country].filter((x, i, a) => x && a.indexOf(x) === i).join(", ");
-      return [{ label, lat: c[1], lon: c[0], source: "photon" }];
+      if (!label) return [];
+      return [{ label, lat, lon, source: "photon" }];
     });
   }
 }

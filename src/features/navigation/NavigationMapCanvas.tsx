@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { useTranslations } from "next-intl";
 import { MAP_COLORS } from "@/components/map/colors";
+import { haversineM } from "@/lib/geo/distance";
 import { INDONESIA_VIEW } from "@/lib/geo/constants";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import {
@@ -13,7 +14,7 @@ import {
   MAP_LOAD_TIMEOUT_MS,
   type MapStatus,
 } from "@/features/map/discovery/mapStatus";
-import { polylineBounds, splitRouteAtProgress } from "./geo";
+import { headingDeltaDeg, polylineBounds, splitRouteAtProgress } from "./geo";
 import type {
   LivePosition,
   NavigationDestination,
@@ -298,8 +299,8 @@ export function NavigationMapCanvas({
           setMapReadySeq((n) => n + 1);
           report("ready");
         });
-      } catch (error) {
-        console.error("[RaceMAKING] Navigation map initialization failed:", error);
+      } catch {
+        // Do not log raw error object so style URLs or map keys never appear in browser console
         fail();
       }
     })();
@@ -355,13 +356,22 @@ export function NavigationMapCanvas({
     setSource(map, SRC_DEST, destination ? pointFeature([destination.lng, destination.lat]) : EMPTY_FC);
   }, [mapReadySeq, position, destination, route, progress, phase]);
 
-  // Synchronize camera behavior per phase & follow state
+  const lastCameraRef = useRef<{
+    coord: [number, number];
+    bearing: number;
+    pitch: number;
+    phase: NavigationPhase;
+    fitTrigger: number;
+  } | null>(null);
+
+  // Synchronize camera behavior per phase & follow state (throttled when stationary to save battery/GPU)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
 
     try {
       if (phase === "preview" && route) {
+        lastCameraRef.current = null;
         map.fitBounds(polylineBounds(route.coordinates), {
           padding: { top: 96, bottom: 260, left: 36, right: 36 },
           duration: 500,
@@ -372,6 +382,7 @@ export function NavigationMapCanvas({
       }
 
       if (phase === "arrived" && destination) {
+        lastCameraRef.current = null;
         map.easeTo({
           center: [destination.lng, destination.lat],
           zoom: 16.5,
@@ -387,6 +398,20 @@ export function NavigationMapCanvas({
           progress && !progress.offRoute ? progress.snapped : [position.lng, position.lat];
         const bearing = cameraMode === "heading_up" && position.headingDeg !== null ? position.headingDeg : 0;
         const pitch = cameraMode === "heading_up" ? 50 : 0;
+
+        const prev = lastCameraRef.current;
+        if (
+          prev &&
+          prev.phase === phase &&
+          prev.pitch === pitch &&
+          prev.fitTrigger === fitTrigger &&
+          haversineM(prev.coord, target) < 1.5 &&
+          headingDeltaDeg(prev.bearing, bearing) < 4
+        ) {
+          return;
+        }
+        lastCameraRef.current = { coord: target, bearing, pitch, phase, fitTrigger };
+
         map.easeTo({
           center: target,
           zoom: 16.5,
@@ -399,9 +424,21 @@ export function NavigationMapCanvas({
       }
 
       if (phase === "idle" && position && (following || !initialFramedRef.current)) {
+        const target: [number, number] = [position.lng, position.lat];
+        const prev = lastCameraRef.current;
+        if (
+          initialFramedRef.current &&
+          prev &&
+          prev.phase === phase &&
+          prev.fitTrigger === fitTrigger &&
+          haversineM(prev.coord, target) < 3
+        ) {
+          return;
+        }
         initialFramedRef.current = true;
+        lastCameraRef.current = { coord: target, bearing: 0, pitch: 0, phase, fitTrigger };
         map.easeTo({
-          center: [position.lng, position.lat],
+          center: target,
           zoom: Math.max(map.getZoom(), 14.5),
           bearing: 0,
           pitch: 0,
