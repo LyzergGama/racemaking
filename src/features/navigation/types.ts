@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const VEHICLE_MODES = ["motorcycle", "car"] as const;
+export const VEHICLE_MODES = ["motorcycle", "motor_scooter", "car"] as const;
 export type VehicleMode = (typeof VEHICLE_MODES)[number];
 
 export const MANEUVER_TYPES = [
@@ -84,8 +84,10 @@ export const navigationRouteSchema = z.object({
   provider: z.string().min(1).max(60),
   profile: z.enum(VEHICLE_MODES),
   avoidTolls: z.boolean(),
-  /** True only when the routing provider actually accepted a toll-avoidance directive (still subject to map-data accuracy). */
+  /** True only when the routing provider accepted toll avoidance and confirmed (where reported) no toll roads are used. */
   tollAvoidanceEnforced: z.boolean(),
+  /** Present when the provider explicitly reports whether the returned route uses any toll road. */
+  hasToll: z.boolean().optional(),
   distanceM: z.number().finite().nonnegative(),
   durationS: z.number().finite().nonnegative(),
   coordinates: z.array(coordPairSchema).min(2),

@@ -1399,6 +1399,7 @@
     "vehicleModeLabel": "Mode kendaraan",
     "mode": {
       "motorcycle": "Motor",
+      "motorScooter": "Skutik",
       "car": "Mobil"
     },
     "avoidTolls": "Hindari tol",
@@ -1409,7 +1410,8 @@
     "retryGps": "Coba lagi GPS",
     "privacyNote": "GPS aktif hanya saat layar terbuka & browser di depan; GPS dapat terjeda jika layar terkunci. Posisi presisi tidak disimpan atau dibagikan.",
     "mapPinLabel": "Titik peta ({lat}, {lng})",
-    "tollNotEnforcedWarning": "Penyedia rute ini tidak mendukung filter hindari tol — selalu periksa rambu jalan tol secara manual.",
+    "tollNotEnforcedWarning": "Penyedia rute ini tidak mendukung atau tidak mengonfirmasi filter hindari tol — selalu periksa rambu jalan tol secara manual.",
+    "routeContainsTollWarning": "Peringatan: rute yang dikembalikan masih melewati jalan tol. Sepeda motor dilarang masuk jalan tol di Indonesia — periksa rambu jalan secara manual.",
     "offlineBanner": "Koneksi data terputus — panduan rute saat ini tetap berjalan, penghitungan ulang otomatis dijeda hingga online.",
     "reroutePausedHint": "Hitung ulang otomatis dijeda setelah beberapa kegagalan; rute terakhir tetap ditampilkan.",
     "foregroundPausedNotice": "Browser kembali ke depan. Ingat: GPS browser terjeda saat aplikasi di latar belakang atau layar terkunci.",

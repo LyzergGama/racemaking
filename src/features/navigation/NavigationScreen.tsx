@@ -627,7 +627,7 @@ export function NavigationScreen({
   );
 
   const handleVehicleModeChange = (nextMode: VehicleMode) => {
-    const nextTolls = nextMode === "motorcycle" ? true : false;
+    const nextTolls = nextMode === "motorcycle" || nextMode === "motor_scooter";
     setVehicleMode(nextMode);
     vehicleModeRef.current = nextMode;
     setAvoidTolls(nextTolls);
@@ -959,7 +959,7 @@ export function NavigationScreen({
                     aria-pressed={vehicleMode === "motorcycle"}
                     onClick={() => handleVehicleModeChange("motorcycle")}
                     className={cn(
-                      "inline-flex min-h-9 items-center gap-1.5 px-3 font-mono text-xs uppercase tracking-wider",
+                      "inline-flex min-h-9 items-center gap-1.5 px-2.5 font-mono text-xs uppercase tracking-wider",
                       vehicleMode === "motorcycle" ? "bg-acid text-obsidian font-semibold" : "text-ash hover:text-bone",
                     )}
                   >
@@ -968,10 +968,22 @@ export function NavigationScreen({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={vehicleMode === "motor_scooter"}
+                    onClick={() => handleVehicleModeChange("motor_scooter")}
+                    className={cn(
+                      "inline-flex min-h-9 items-center gap-1.5 border-l border-line px-2.5 font-mono text-xs uppercase tracking-wider",
+                      vehicleMode === "motor_scooter" ? "bg-acid text-obsidian font-semibold" : "text-ash hover:text-bone",
+                    )}
+                  >
+                    <Bike size={14} aria-hidden />
+                    <span>{t("mode.motorScooter")}</span>
+                  </button>
+                  <button
+                    type="button"
                     aria-pressed={vehicleMode === "car"}
                     onClick={() => handleVehicleModeChange("car")}
                     className={cn(
-                      "inline-flex min-h-9 items-center gap-1.5 border-l border-line px-3 font-mono text-xs uppercase tracking-wider",
+                      "inline-flex min-h-9 items-center gap-1.5 border-l border-line px-2.5 font-mono text-xs uppercase tracking-wider",
                       vehicleMode === "car" ? "bg-acid text-obsidian font-semibold" : "text-ash hover:text-bone",
                     )}
                   >
@@ -1150,14 +1162,14 @@ export function NavigationScreen({
               </div>
             )}
 
-            {/* Honest toll-avoidance limitation warning when provider cannot enforce toll exclusion */}
+            {/* Honest toll-avoidance limitation warning when provider cannot enforce toll exclusion or route still uses a toll road */}
             {route && route.avoidTolls && !route.tollAvoidanceEnforced && (
               <div
                 role="status"
                 className="flex items-center gap-2 border-t border-signal bg-obsidian px-3.5 py-1.5 text-xs text-signal"
               >
                 <AlertTriangle size={14} className="shrink-0" aria-hidden />
-                <span>{t("tollNotEnforcedWarning")}</span>
+                <span>{route.hasToll ? t("routeContainsTollWarning") : t("tollNotEnforcedWarning")}</span>
               </div>
             )}
 
@@ -1343,7 +1355,7 @@ export function NavigationScreen({
                   aria-pressed={vehicleMode === "motorcycle"}
                   onClick={() => handleVehicleModeChange("motorcycle")}
                   className={cn(
-                    "inline-flex min-h-9 items-center gap-1.5 px-3 font-mono text-xs uppercase tracking-wider",
+                    "inline-flex min-h-9 items-center gap-1.5 px-2.5 font-mono text-xs uppercase tracking-wider",
                     vehicleMode === "motorcycle" ? "bg-acid text-obsidian font-semibold" : "text-ash hover:text-bone",
                   )}
                 >
@@ -1352,10 +1364,22 @@ export function NavigationScreen({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={vehicleMode === "motor_scooter"}
+                  onClick={() => handleVehicleModeChange("motor_scooter")}
+                  className={cn(
+                    "inline-flex min-h-9 items-center gap-1.5 border-l border-line px-2.5 font-mono text-xs uppercase tracking-wider",
+                    vehicleMode === "motor_scooter" ? "bg-acid text-obsidian font-semibold" : "text-ash hover:text-bone",
+                  )}
+                >
+                  <Bike size={14} aria-hidden />
+                  <span>{t("mode.motorScooter")}</span>
+                </button>
+                <button
+                  type="button"
                   aria-pressed={vehicleMode === "car"}
                   onClick={() => handleVehicleModeChange("car")}
                   className={cn(
-                    "inline-flex min-h-9 items-center gap-1.5 border-l border-line px-3 font-mono text-xs uppercase tracking-wider",
+                    "inline-flex min-h-9 items-center gap-1.5 border-l border-line px-2.5 font-mono text-xs uppercase tracking-wider",
                     vehicleMode === "car" ? "bg-acid text-obsidian font-semibold" : "text-ash hover:text-bone",
                   )}
                 >
@@ -1432,7 +1456,7 @@ export function NavigationScreen({
                       className="mb-3 flex items-start gap-2 border border-signal bg-obsidian px-3 py-2 text-xs text-signal"
                     >
                       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
-                      <span>{t("tollNotEnforcedWarning")}</span>
+                      <span>{route.hasToll ? t("routeContainsTollWarning") : t("tollNotEnforcedWarning")}</span>
                     </div>
                   )}
 

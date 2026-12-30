@@ -314,7 +314,11 @@ describe("NavigationScreen UI integration & acceptance regression suite", () => 
       calculateRoute: vi
         .fn()
         .mockResolvedValueOnce({ ok: false, code: "motorcycle_profile_unsupported" })
-        .mockResolvedValueOnce({ ok: true, data: { ...ROUTE_A, tollAvoidanceEnforced: false } }),
+        .mockResolvedValueOnce({ ok: true, data: { ...ROUTE_A, tollAvoidanceEnforced: false } })
+        .mockResolvedValueOnce({
+          ok: true,
+          data: { ...ROUTE_A, profile: "motor_scooter", avoidTolls: true, hasToll: true, tollAvoidanceEnforced: false },
+        }),
     };
 
     wrap(
@@ -341,9 +345,20 @@ describe("NavigationScreen UI integration & acceptance regression suite", () => 
       expect(screen.getByRole("button", { name: /MULAI NAVIGASI/i })).toBeTruthy();
     });
     // Honest warning because tollAvoidanceEnforced === false
-    expect(screen.getByText(/tidak mendukung filter hindari tol/i)).toBeTruthy();
+    expect(screen.getByText(/tidak mendukung atau tidak mengonfirmasi filter hindari tol/i)).toBeTruthy();
+
+    // Switch to Skutik (motor_scooter) -> defaults avoidTolls:true and surfaces explicit routeContainsTollWarning when hasToll:true
+    await user.click(screen.getByRole("button", { name: /Skutik/i }));
+    await waitFor(() => {
+      expect(apiClient.calculateRoute).toHaveBeenCalledWith(
+        expect.objectContaining({ profile: "motor_scooter", avoidTolls: true }),
+        expect.any(AbortSignal),
+      );
+    });
+    expect(screen.getByText(/rute yang dikembalikan masih melewati jalan tol/i)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: /MULAI NAVIGASI/i }));
+    expect(screen.getByText(/rute yang dikembalikan masih melewati jalan tol/i)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /Hentikan/i }));
     expect(wakeRelease).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: /MULAI NAVIGASI/i })).toBeTruthy();

@@ -13,14 +13,16 @@ import { parseSafeProviderBaseUrl } from "./rateLimit";
  * Replaceable server-side turn-by-turn routing provider layer for In-App GPS Navigation.
  *
  * Supported providers (configured strictly via server-only environment variables):
+ *   - "valhalla_transitland" / "transitland": Interline Transitland hosted Valhalla
+ *                  (defaults to https://transit.land/api/v2/routing/valhalla/route;
+ *                  authenticates via `apikey` HTTP header — NEVER `Authorization: Bearer`)
+ *   - "valhalla" : Self-hosted or hosted Valhalla /route API with auto, motorcycle & motor_scooter
+ *                  costing + use_tolls (auto-enforces `apikey` header when base URL targets transit.land)
  *   - "osrm"     : OSRM v1 HTTP API (requires explicit NAVIGATION_ROUTING_BASE_URL;
- *                  motorcycle routing requires explicit NAVIGATION_OSRM_MOTORCYCLE_PROFILE;
+ *                  motorcycle/motor_scooter routing requires explicit profile env vars;
  *                  toll avoidance requires NAVIGATION_OSRM_SUPPORTS_EXCLUDE=true)
- *   - "valhalla" : Valhalla /route API with native motorcycle & auto costing + use_tolls
- *                  (requires explicit NAVIGATION_ROUTING_BASE_URL)
  *   - "ors"      : OpenRouteService v2 GeoJSON Directions API (car routing only — explicitly
- *                  rejects motorcycle requests rather than silently substituting a car profile;
- *                  requires NAVIGATION_ROUTING_API_KEY)
+ *                  rejects motorcycle/motor_scooter requests; requires NAVIGATION_ROUTING_API_KEY)
  *
  * Security & privacy:
  *   - API keys stay strictly server-side (never NEXT_PUBLIC_*).
@@ -28,6 +30,18 @@ import { parseSafeProviderBaseUrl } from "./rateLimit";
  *   - Error messages NEVER include request URLs, coordinates, or keys.
  *   - Fails closed with `routing_not_configured` when unconfigured; never silently calls public demo servers.
  */
+
+export const INTERLINE_TRANSITLAND_VALHALLA_BASE_URL = "https://transit.land/api/v2/routing/valhalla";
+export const INTERLINE_TRANSITLAND_VALHALLA_ROUTE_URL = "https://transit.land/api/v2/routing/valhalla/route";
+
+export function isTransitlandUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === "transit.land" || host.endsWith(".transit.land");
+  } catch {
+    return false;
+  }
+}
 
 export interface RoutingProvider {
   readonly id: string;
@@ -369,6 +383,8 @@ export type OsrmOptions = {
   carProfile?: string;
   /** Must be explicitly configured to enable motorcycle routing on OSRM (never silently falls back to car). */
   motorcycleProfile?: string;
+  /** Must be explicitly configured to enable motor_scooter routing on OSRM (never silently falls back to car). */
+  motorScooterProfile?: string;
   supportsExclude?: boolean;
   apiKey?: string;
   fetchImpl?: FetchLike;
@@ -387,11 +403,20 @@ export class OsrmRoutingProvider implements RoutingProvider {
         422,
       );
     }
+    if (req.profile === "motor_scooter" && !this.opts.motorScooterProfile) {
+      throw new RoutingError(
+        "motorcycle_profile_unsupported",
+        "Configured OSRM routing server does not specify a dedicated motor_scooter profile",
+        422,
+      );
+    }
 
     const profile =
       req.profile === "motorcycle"
         ? this.opts.motorcycleProfile!
-        : (this.opts.carProfile ?? "driving");
+        : req.profile === "motor_scooter"
+          ? this.opts.motorScooterProfile!
+          : (this.opts.carProfile ?? "driving");
     const coords = `${req.origin.lng.toFixed(6)},${req.origin.lat.toFixed(6)};${req.destination.lng.toFixed(6)},${req.destination.lat.toFixed(6)}`;
     const params = new URLSearchParams({
       overview: "full",
@@ -477,17 +502,42 @@ type ValhallaManeuverJson = {
   type?: number;
   instruction?: string;
   street_names?: string[];
-  length?: number; // km
+  begin_street_names?: string[];
+  length?: number; // km or miles per trip.units
   time?: number; // seconds
   begin_shape_index?: number;
+  bearing_after?: number;
   roundabout_exit_count?: number;
+  toll?: boolean;
+};
+
+type ValhallaSummaryJson = {
+  length?: number;
+  time?: number;
+  has_toll?: boolean;
 };
 
 type ValhallaResponseJson = {
   trip?: {
-    summary?: { length?: number; time?: number };
-    legs?: Array<{ shape?: string; maneuvers?: ValhallaManeuverJson[] }>;
+    status?: number;
+    status_message?: string;
+    units?: string;
+    summary?: ValhallaSummaryJson;
+    warnings?: Array<{ code?: number; text?: string }>;
+    legs?: Array<{
+      shape?: string;
+      summary?: ValhallaSummaryJson;
+      maneuvers?: ValhallaManeuverJson[];
+    }>;
   };
+};
+
+type ValhallaErrorJson = {
+  error_code?: number;
+  error?: string;
+  status_code?: number;
+  status?: string;
+  message?: string;
 };
 
 function mapValhallaManeuver(code: number | undefined): { maneuverType: ManeuverType; modifier: ManeuverModifier } {
@@ -539,13 +589,49 @@ function mapValhallaManeuver(code: number | undefined): { maneuverType: Maneuver
   }
 }
 
-export class ValhallaRoutingProvider implements RoutingProvider {
-  readonly id = "valhalla";
+export type ValhallaAuthScheme = "bearer" | "apikey";
 
-  constructor(private readonly opts: { baseUrl: string; apiKey?: string; fetchImpl?: FetchLike }) {}
+export type ValhallaOptions = {
+  /** Base Valhalla origin/prefix (e.g. https://transit.land/api/v2/routing/valhalla) or full /route URL. */
+  baseUrl: string;
+  apiKey?: string;
+  /** Header scheme; Interline Transitland URLs always enforce `apikey` and never send `Authorization: Bearer`. */
+  authScheme?: ValhallaAuthScheme;
+  providerId?: string;
+  fetchImpl?: FetchLike;
+};
+
+function resolveValhallaRouteUrl(baseUrl: string): string {
+  const clean = baseUrl.replace(/\/+$/, "");
+  return clean.endsWith("/route") ? clean : `${clean}/route`;
+}
+
+function mapVehicleModeToValhallaCosting(profile: RouteRequest["profile"]): "auto" | "motorcycle" | "motor_scooter" {
+  switch (profile) {
+    case "motorcycle":
+      return "motorcycle";
+    case "motor_scooter":
+      return "motor_scooter";
+    case "car":
+    default:
+      return "auto";
+  }
+}
+
+export class ValhallaRoutingProvider implements RoutingProvider {
+  readonly id: string;
+
+  constructor(private readonly opts: ValhallaOptions) {
+    this.id = opts.providerId ?? (isTransitlandUrl(opts.baseUrl) ? "valhalla_transitland" : "valhalla");
+  }
 
   async calculateRoute(req: RouteRequest, signal?: AbortSignal): Promise<NavigationRoute> {
-    const costing = req.profile === "motorcycle" ? "motorcycle" : "auto";
+    const isTransitland = isTransitlandUrl(this.opts.baseUrl);
+    if (isTransitland && !this.opts.apiKey?.trim()) {
+      throw new RoutingError("routing_not_configured", "Interline Transitland API key is required", 503);
+    }
+
+    const costing = mapVehicleModeToValhallaCosting(req.profile);
     const body = {
       locations: [
         { lat: req.origin.lat, lon: req.origin.lng },
@@ -557,21 +643,29 @@ export class ValhallaRoutingProvider implements RoutingProvider {
           use_tolls: req.avoidTolls ? 0 : 1,
         },
       },
-      directions_options: {
-        units: "kilometers",
-        language: "id-ID",
-      },
+      units: "km",
+      language: "id-ID",
+      shape_format: "polyline6",
+      directions_type: "instructions",
     };
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
-    if (this.opts.apiKey) headers.Authorization = `Bearer ${this.opts.apiKey}`;
+    const authScheme: ValhallaAuthScheme = isTransitland ? "apikey" : (this.opts.authScheme ?? "bearer");
+    if (this.opts.apiKey?.trim()) {
+      if (authScheme === "apikey") {
+        // Interline Transitland authenticates strictly with `apikey` header (never Authorization: Bearer)
+        headers.apikey = this.opts.apiKey.trim();
+      } else {
+        headers.Authorization = `Bearer ${this.opts.apiKey.trim()}`;
+      }
+    }
 
     const res = await fetchWithBoundedRetry(
       this.opts.fetchImpl ?? fetch,
-      `${this.opts.baseUrl.replace(/\/$/, "")}/route`,
+      resolveValhallaRouteUrl(this.opts.baseUrl),
       {
         method: "POST",
         headers,
@@ -580,13 +674,33 @@ export class ValhallaRoutingProvider implements RoutingProvider {
       },
     );
 
+    if (res.status === 401 || res.status === 403) {
+      throw new RoutingError("provider_unavailable", "Routing service authentication failed", 502);
+    }
     if (res.status === 429) throw new RoutingError("rate_limited", "Routing service rate limit reached", 429);
     if (res.status === 400 || res.status === 422) {
+      const errJson = (await res.json().catch(() => null)) as ValhallaErrorJson | null;
+      const errMsg = `${errJson?.error ?? ""} ${errJson?.status ?? ""} ${errJson?.message ?? ""}`;
+      if (
+        req.profile !== "car" &&
+        (errJson?.error_code === 125 ||
+          errJson?.error_code === 124 ||
+          /\b(costing|motorcycle|motor_scooter)\b/i.test(errMsg))
+      ) {
+        throw new RoutingError(
+          "motorcycle_profile_unsupported",
+          "Configured Valhalla endpoint rejected the requested two-wheel costing model",
+          422,
+        );
+      }
       throw new RoutingError("no_route_found", "No drivable route found", 422);
     }
     if (!res.ok) throw new RoutingError("provider_unavailable", `Routing provider returned HTTP ${res.status}`, 502);
 
     const json = await parseJsonOrThrow<ValhallaResponseJson>(res);
+    if (typeof json.trip?.status === "number" && json.trip.status !== 0) {
+      throw new RoutingError("no_route_found", "No drivable route found", 422);
+    }
     const leg = json.trip?.legs?.[0];
     if (!leg?.shape || typeof leg.shape !== "string") {
       throw new RoutingError("no_route_found", "No route geometry returned", 422);
@@ -595,8 +709,9 @@ export class ValhallaRoutingProvider implements RoutingProvider {
     const coords = decodePolyline6(leg.shape);
     if (coords.length < 2) throw new RoutingError("no_route_found", "Insufficient route geometry", 422);
 
-    const totalDistanceM = finiteNonNeg(json.trip?.summary?.length) * 1000;
-    const totalDurationS = finiteNonNeg(json.trip?.summary?.time);
+    const unitScaleM = (json.trip?.units ?? "").toLowerCase().startsWith("mi") ? 1609.344 : 1000;
+    const totalDistanceM = finiteNonNeg(json.trip?.summary?.length ?? leg.summary?.length) * unitScaleM;
+    const totalDurationS = finiteNonNeg(json.trip?.summary?.time ?? leg.summary?.time);
 
     const maneuvers = leg.maneuvers ?? [];
     const mapped: RouteStep[] = maneuvers.map((m, idx) => {
@@ -606,12 +721,12 @@ export class ValhallaRoutingProvider implements RoutingProvider {
         index: idx,
         maneuverType,
         modifier,
-        roadName: (m.street_names?.[0] ?? "").trim(),
-        instruction: (m.instruction ?? "").trim(),
-        distanceM: finiteNonNeg(m.length) * 1000,
+        roadName: (m.street_names?.[0] ?? m.begin_street_names?.[0] ?? "").trim().slice(0, 200),
+        instruction: (m.instruction ?? "").trim().slice(0, 400),
+        distanceM: finiteNonNeg(m.length) * unitScaleM,
         durationS: finiteNonNeg(m.time),
         location: coords[geomIdx],
-        bearingAfterDeg: null,
+        bearingAfterDeg: normalizeBearing(m.bearing_after),
         exitNumber:
           typeof m.roundabout_exit_count === "number" && m.roundabout_exit_count > 0
             ? Math.round(m.roundabout_exit_count)
@@ -622,11 +737,26 @@ export class ValhallaRoutingProvider implements RoutingProvider {
 
     const steps = ensureRouteSteps(mapped, coords, totalDistanceM, totalDurationS);
 
+    // Honest toll-avoidance reporting: Valhalla's `use_tolls: 0` is a soft preference, not a hard block.
+    // Never claim tollAvoidanceEnforced=true unless the response explicitly confirms has_toll=false with no toll maneuvers or toll warnings.
+    const summaryHasToll =
+      typeof json.trip?.summary?.has_toll === "boolean"
+        ? json.trip.summary.has_toll
+        : typeof leg.summary?.has_toll === "boolean"
+          ? leg.summary.has_toll
+          : undefined;
+    const anyManeuverToll = maneuvers.some((m) => m.toll === true);
+    const hasToll: boolean | undefined =
+      summaryHasToll !== undefined ? summaryHasToll || anyManeuverToll : anyManeuverToll ? true : undefined;
+    const hasTollWarning = Boolean(json.trip?.warnings?.some((w) => /toll/i.test(w.text ?? "")));
+    const tollAvoidanceEnforced = Boolean(req.avoidTolls && hasToll === false && !hasTollWarning);
+
     return {
       provider: this.id,
       profile: req.profile,
       avoidTolls: req.avoidTolls,
-      tollAvoidanceEnforced: req.avoidTolls,
+      tollAvoidanceEnforced,
+      ...(hasToll !== undefined ? { hasToll } : {}),
       distanceM: totalDistanceM,
       durationS: totalDurationS,
       coordinates: coords,
@@ -696,11 +826,11 @@ export class OpenRouteServiceProvider implements RoutingProvider {
   constructor(private readonly opts: { apiKey: string; baseUrl?: string; fetchImpl?: FetchLike }) {}
 
   async calculateRoute(req: RouteRequest, signal?: AbortSignal): Promise<NavigationRoute> {
-    // OpenRouteService v2 has no motorcycle profile (driving-car only); fail explicitly rather than silently using car routing.
-    if (req.profile === "motorcycle") {
+    // OpenRouteService v2 has no motorcycle/scooter profile (driving-car only); fail explicitly rather than silently using car routing.
+    if (req.profile === "motorcycle" || req.profile === "motor_scooter") {
       throw new RoutingError(
         "motorcycle_profile_unsupported",
-        "OpenRouteService does not support a dedicated motorcycle routing profile",
+        "OpenRouteService does not support dedicated motorcycle or motor_scooter routing profiles",
         422,
       );
     }
@@ -790,21 +920,55 @@ export function resolveRoutingProvider(
   const kind = (e.NAVIGATION_ROUTING_PROVIDER ?? "").trim().toLowerCase();
   const baseUrl = parseSafeProviderBaseUrl(e.NAVIGATION_ROUTING_BASE_URL);
   const apiKey = (e.NAVIGATION_ROUTING_API_KEY ?? "").trim() || undefined;
+  const transitlandKey = apiKey || (e.TRANSITLAND_API_KEY ?? "").trim() || undefined;
 
   if (kind === "osrm" && baseUrl) {
     const motorcycleProfile = (e.NAVIGATION_OSRM_MOTORCYCLE_PROFILE ?? "").trim() || undefined;
+    const motorScooterProfile = (e.NAVIGATION_OSRM_MOTOR_SCOOTER_PROFILE ?? "").trim() || undefined;
     return new OsrmRoutingProvider({
       baseUrl,
       carProfile: (e.NAVIGATION_OSRM_CAR_PROFILE ?? "").trim() || "driving",
       motorcycleProfile,
+      motorScooterProfile,
       supportsExclude: (e.NAVIGATION_OSRM_SUPPORTS_EXCLUDE ?? "").toLowerCase() === "true",
       apiKey,
       fetchImpl,
     });
   }
 
+  if (kind === "transitland" || kind === "valhalla_transitland" || kind === "interline") {
+    if (!transitlandKey) return null;
+    const customBase = e.NAVIGATION_ROUTING_BASE_URL?.trim();
+    if (customBase && !baseUrl) return null;
+    return new ValhallaRoutingProvider({
+      baseUrl: baseUrl ?? INTERLINE_TRANSITLAND_VALHALLA_ROUTE_URL,
+      apiKey: transitlandKey,
+      authScheme: "apikey",
+      providerId: "valhalla_transitland",
+      fetchImpl,
+    });
+  }
+
   if (kind === "valhalla" && baseUrl) {
-    return new ValhallaRoutingProvider({ baseUrl, apiKey, fetchImpl });
+    if (isTransitlandUrl(baseUrl)) {
+      // Interline Transitland hosted Valhalla requires an API key via `apikey` header (fail closed if absent)
+      if (!transitlandKey) return null;
+      return new ValhallaRoutingProvider({
+        baseUrl,
+        apiKey: transitlandKey,
+        authScheme: "apikey",
+        providerId: "valhalla_transitland",
+        fetchImpl,
+      });
+    }
+    const rawScheme = (e.NAVIGATION_VALHALLA_AUTH_SCHEME ?? "").trim().toLowerCase();
+    return new ValhallaRoutingProvider({
+      baseUrl,
+      apiKey,
+      authScheme: rawScheme === "apikey" ? "apikey" : "bearer",
+      providerId: "valhalla",
+      fetchImpl,
+    });
   }
 
   if (kind === "ors" && apiKey) {
