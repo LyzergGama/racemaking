@@ -1,4 +1,5 @@
 import type { LngLat } from "@/lib/geo/ewkb";
+import { idSchema } from "@/features/sessions/schema";
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 const valid = (p: LngLat | null | undefined): p is LngLat =>
@@ -15,6 +16,16 @@ export function googleDirectionsUrl(destination: LngLat | null | undefined): str
   u.searchParams.set("destination", `${round6(destination.lat)},${round6(destination.lng)}`);
   u.searchParams.set("travelmode", "driving");
   return u.toString();
+}
+
+/**
+ * Coordinate-free internal link to RaceMAKING's built-in navigation screen (/navigate).
+ * Only the opaque session UUID is placed in the URL; /navigate resolves and authorizes the precise destination strictly on the server
+ * via existing RLS/RPCs, so precise coordinates never appear in query parameters, browser history, analytics, or logs.
+ */
+export function racemakingNavigateHref(sessionId: string | null | undefined): string | null {
+  if (!sessionId || !idSchema.safeParse(sessionId).success) return null;
+  return `/navigate?session=${encodeURIComponent(sessionId)}`;
 }
 
 export type DestinationSource = "meeting_point" | "venue";

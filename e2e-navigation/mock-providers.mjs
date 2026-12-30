@@ -121,13 +121,205 @@ const PHOTON_RESPONSE = {
   ],
 };
 
-const server = http.createServer((req, res) => {
+const SESSION_PARTICIPANT_RIDE = "aaaa1111-1111-4111-8111-111111111111";
+const SESSION_ORGANIZER_COMPETE = "bbbb2222-2222-4222-8222-222222222222";
+const SESSION_MISSING_DEST = "cccc3333-3333-4333-8333-333333333333";
+const VENUE_SENTUL_ID = "dddd4444-4444-4444-8444-444444444444";
+
+const USERS_BY_TOKEN = {
+  "participant-token": {
+    id: "11111111-aaaa-4111-8111-111111111111",
+    aud: "authenticated",
+    role: "authenticated",
+    email: "participant@e2e.test",
+  },
+  "organizer-token": {
+    id: "22222222-bbbb-4222-8222-222222222222",
+    aud: "authenticated",
+    role: "authenticated",
+    email: "organizer@e2e.test",
+  },
+  "outsider-token": {
+    id: "33333333-cccc-4333-8333-333333333333",
+    aud: "authenticated",
+    role: "authenticated",
+    email: "outsider@e2e.test",
+  },
+};
+
+function readJsonBody(req) {
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function bearerToken(req) {
+  const auth = String(req.headers.authorization || "");
+  return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+  });
+  res.end(JSON.stringify(data));
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+    });
+    res.end();
+    return;
+  }
+
   const url = new URL(req.url || "/", `http://127.0.0.1:${PORT}`);
 
   if (url.pathname === "/health") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true }));
-    return;
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Mock Supabase Auth endpoint
+  if (url.pathname === "/auth/v1/user") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 401, { message: "Unauthorized" });
+    return sendJson(res, 200, {
+      ...user,
+      app_metadata: { provider: "email" },
+      user_metadata: {},
+      created_at: "2026-01-01T00:00:00Z",
+    });
+  }
+
+  // Mock Supabase RPCs for session details + /navigate?session=<uuid>
+  if (url.pathname === "/rest/v1/rpc/get_joined_session") {
+    const token = bearerToken(req);
+    const body = await readJsonBody(req);
+    if (token === "participant-token" && body.p_id === SESSION_PARTICIPANT_RIDE) {
+      return sendJson(res, 200, {
+        id: SESSION_PARTICIPANT_RIDE,
+        title: "Night Convoy Sentul",
+        description: "Konvoi malam menuju Sentul.",
+        category: "convoy",
+        status: "open",
+        starts_at: "2099-01-01T01:00:00.000Z",
+        ends_at: "2099-01-01T05:00:00.000Z",
+        capacity: 15,
+        requirements: null,
+        vehicle_kind: "motorcycle",
+        area_label: "Bogor",
+        destination_label: "Rest Area Sentul",
+        venue_id: null,
+        approved_venues: null,
+        organizer: {
+          id: "22222222-bbbb-4222-8222-222222222222",
+          username: "org_e2e",
+          alias: "Organizer E2E",
+        },
+        meeting_point: { lat: -6.812345, lng: 107.619876 },
+        has_route: false,
+      });
+    }
+    return sendJson(res, 200, null);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_my_session") {
+    const token = bearerToken(req);
+    const body = await readJsonBody(req);
+    if (token === "organizer-token" && body.p_id === SESSION_ORGANIZER_COMPETE) {
+      return sendJson(res, 200, {
+        id: SESSION_ORGANIZER_COMPETE,
+        title: "Sentul Track Day E2E",
+        description: "Sesi trek resmi.",
+        category: "track_day",
+        status: "open",
+        starts_at: "2099-01-01T01:00:00.000Z",
+        ends_at: "2099-01-01T05:00:00.000Z",
+        capacity: 20,
+        requirements: null,
+        vehicle_kind: "car",
+        area_label: null,
+        destination_label: null,
+        residential_confirmed: false,
+        created_at: "2026-12-29T00:00:00.000Z",
+        updated_at: "2026-12-29T00:00:00.000Z",
+        venue_id: VENUE_SENTUL_ID,
+        approved_venues: { name: "Sirkuit Internasional Sentul", province: "Jawa Barat" },
+        meeting_point: null,
+      });
+    }
+    if (token === "organizer-token" && body.p_id === SESSION_MISSING_DEST) {
+      return sendJson(res, 200, {
+        id: SESSION_MISSING_DEST,
+        title: "Unlocated Meet",
+        description: null,
+        category: "meet_up",
+        status: "open",
+        starts_at: "2099-01-01T01:00:00.000Z",
+        ends_at: "2099-01-01T05:00:00.000Z",
+        capacity: 10,
+        requirements: null,
+        vehicle_kind: null,
+        area_label: "Jakarta",
+        destination_label: null,
+        residential_confirmed: false,
+        created_at: "2026-12-29T00:00:00.000Z",
+        updated_at: "2026-12-29T00:00:00.000Z",
+        venue_id: null,
+        approved_venues: null,
+        meeting_point: null,
+      });
+    }
+    return sendJson(res, 200, null);
+  }
+
+  if (url.pathname === "/rest/v1/approved_venues") {
+    const idFilter = url.searchParams.get("id") || "";
+    const accept = String(req.headers.accept || "");
+    const row =
+      idFilter === `eq.${VENUE_SENTUL_ID}`
+        ? { location: { type: "Point", coordinates: [106.855, -6.53] } }
+        : null;
+    if (accept.includes("application/vnd.pgrst.object+json")) {
+      return sendJson(res, 200, row);
+    }
+    return sendJson(res, 200, row ? [row] : []);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/list_my_join_requests") {
+    return sendJson(res, 200, []);
+  }
+  if (
+    url.pathname === "/rest/v1/rpc/get_my_checkin" ||
+    url.pathname === "/rest/v1/rpc/get_arrival_board" ||
+    url.pathname === "/rest/v1/rpc/get_session_venue_geometry" ||
+    url.pathname === "/rest/v1/rpc/get_session_race_results"
+  ) {
+    return sendJson(res, 200, null);
+  }
+  if (
+    url.pathname === "/rest/v1/session_join_requests" ||
+    url.pathname === "/rest/v1/session_participants" ||
+    url.pathname === "/rest/v1/profiles_public" ||
+    url.pathname === "/rest/v1/routes"
+  ) {
+    return sendJson(res, 200, []);
   }
 
   // Photon search endpoint
@@ -136,9 +328,7 @@ const server = http.createServer((req, res) => {
     const filtered = PHOTON_RESPONSE.features.filter((f) =>
       f.properties.name.toLowerCase().includes(q) || q.includes("sentul"),
     );
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ type: "FeatureCollection", features: filtered }));
-    return;
+    return sendJson(res, 200, { type: "FeatureCollection", features: filtered });
   }
 
   // OSRM route endpoint: /route/v1/<profile>/<lng1>,<lat1>;<lng2>,<lat2>
@@ -151,13 +341,10 @@ const server = http.createServer((req, res) => {
 
     // If vehicle shifted south off-route (lat < -6.536), return rerouted path!
     const payload = Number.isFinite(originLat) && originLat < -6.536 ? ROUTE_REROUTED : ROUTE_INITIAL;
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(payload));
-    return;
+    return sendJson(res, 200, payload);
   }
 
-  res.writeHead(404, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: "not_found" }));
+  return sendJson(res, 404, { error: "not_found" });
 });
 
 server.listen(PORT, "127.0.0.1", () => {

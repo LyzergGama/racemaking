@@ -67,7 +67,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
         {routeBlocked && s.status === "draft" && <p id="route-block-hint" role="note" className="text-xs text-signal">{t("route.missingBlock")}</p>}
         <p role="note" className="text-xs text-ash">{s.status === "draft" ? t("detail.draftHint") : scope === "wording" ? t("detail.liveHint") : scope === "none" ? t("detail.readOnly") : ""}</p>
       </section>
-      <SessionLogistics status={s.status} startsAt={s.starts_at} endsAt={s.ends_at} serverNow={serverNow}
+      <SessionLogistics sessionId={s.id} status={s.status} startsAt={s.starts_at} endsAt={s.ends_at} serverNow={serverNow}
         destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
         hasRoute={!!routes?.linked} route={linkedRoute.route} provider={resolveMapProvider()} />
       {preStart && <AutoRefresh />}

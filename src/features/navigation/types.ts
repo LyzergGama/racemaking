@@ -148,3 +148,29 @@ export type NavigationProgress = {
   shouldReroute: boolean;
   arrived: boolean;
 };
+
+export type SessionNavigationErrorCode =
+  | "unauthenticated"
+  | "unauthorized"
+  | "expired"
+  | "unavailable"
+  | "missing_destination"
+  | "load_failed";
+
+export type SessionNavigationError = {
+  reason: SessionNavigationErrorCode;
+  /** Back link only populated when the caller was authorized to view that session (never an existence oracle). */
+  backHref?: string;
+};
+
+export type SessionNavigationTarget = {
+  sessionId: string;
+  role: "organizer" | "participant";
+  sessionTitle: string;
+  backHref: string;
+  endsAt: string;
+  serverNow: number;
+  source: "meeting_point" | "venue";
+  defaultVehicleMode?: VehicleMode;
+  destination: NavigationDestination;
+};

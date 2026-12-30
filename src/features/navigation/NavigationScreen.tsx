@@ -1,9 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   Bike,
   Car,
   Compass,
@@ -22,6 +24,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/cn";
+import { hasEnded } from "@/features/directions/access";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import type { MapStatus } from "@/features/map/discovery/mapStatus";
 import { createNavigationApiClient, type NavigationApiClient } from "./client";
@@ -49,6 +52,8 @@ import type {
   NavigationPhase,
   NavigationProgress,
   NavigationRoute,
+  SessionNavigationError,
+  SessionNavigationTarget,
   VehicleMode,
 } from "./types";
 
@@ -65,6 +70,8 @@ const TACTICAL_GRID_STYLE = {
 
 type Props = {
   provider: MapProviderConfig | null;
+  initialSessionTarget?: SessionNavigationTarget | null;
+  initialSessionError?: SessionNavigationError | null;
   apiClient?: NavigationApiClient;
   gpsStarter?: typeof startNavigationGps;
   wakeLockRequester?: typeof requestNavigationWakeLock;
@@ -101,6 +108,8 @@ function errorKeyForCode(code: NavigationErrorCode): string {
 
 export function NavigationScreen({
   provider,
+  initialSessionTarget = null,
+  initialSessionError = null,
   apiClient,
   gpsStarter = startNavigationGps,
   wakeLockRequester = requestNavigationWakeLock,
@@ -110,16 +119,30 @@ export function NavigationScreen({
   const searchInputId = useId();
   const client = useMemo(() => apiClient ?? createNavigationApiClient(), [apiClient]);
 
+  // When launched from a session (?session=<uuid>), never automatically activate GPS or start navigation.
+  const hasInitialSessionContext = Boolean(initialSessionTarget || initialSessionError);
+  const initialVehicleMode: VehicleMode = initialSessionTarget?.defaultVehicleMode ?? "motorcycle";
+  const initialAvoidTolls = initialVehicleMode !== "car";
+
+  // Preloaded session destination context (server-authorized, never placed in URL)
+  const [activeSessionTarget, setActiveSessionTarget] = useState<SessionNavigationTarget | null>(
+    initialSessionTarget,
+  );
+  const [sessionError, setSessionError] = useState<SessionNavigationError | null>(initialSessionError);
+
   // Core navigation state
-  const [phase, setPhase] = useState<NavigationPhase>("idle");
-  const [vehicleMode, setVehicleMode] = useState<VehicleMode>("motorcycle");
-  const [avoidTolls, setAvoidTolls] = useState(true);
-  const [destination, setDestination] = useState<NavigationDestination | null>(null);
+  const [phase, setPhase] = useState<NavigationPhase>(initialSessionTarget ? "preview" : "idle");
+  const [vehicleMode, setVehicleMode] = useState<VehicleMode>(initialVehicleMode);
+  const [avoidTolls, setAvoidTolls] = useState(initialAvoidTolls);
+  const [destination, setDestination] = useState<NavigationDestination | null>(
+    initialSessionTarget?.destination ?? null,
+  );
   const [route, setRoute] = useState<NavigationRoute | null>(null);
   const [progress, setProgress] = useState<NavigationProgress | null>(null);
 
-  // Live GPS state
-  const [gpsState, setGpsState] = useState<GpsSignalState>("acquiring");
+  // Live GPS state (explicitly gated off on mount when launched with a session context)
+  const [gpsEnabled, setGpsEnabled] = useState<boolean>(!hasInitialSessionContext);
+  const [gpsState, setGpsState] = useState<GpsSignalState>(hasInitialSessionContext ? "idle" : "acquiring");
   const [position, setPosition] = useState<LivePosition | null>(null);
   const [gpsAttempt, setGpsAttempt] = useState(0);
 
@@ -149,12 +172,12 @@ export function NavigationScreen({
 
   // Mutable refs for asynchronous GPS & network callbacks
   const trackerRef = useRef<NavigationTracker | null>(null);
-  const phaseRef = useRef<NavigationPhase>("idle");
-  const destinationRef = useRef<NavigationDestination | null>(null);
+  const phaseRef = useRef<NavigationPhase>(initialSessionTarget ? "preview" : "idle");
+  const destinationRef = useRef<NavigationDestination | null>(initialSessionTarget?.destination ?? null);
   const routeRef = useRef<NavigationRoute | null>(null);
   const positionRef = useRef<LivePosition | null>(null);
-  const vehicleModeRef = useRef<VehicleMode>("motorcycle");
-  const avoidTollsRef = useRef<boolean>(true);
+  const vehicleModeRef = useRef<VehicleMode>(initialVehicleMode);
+  const avoidTollsRef = useRef<boolean>(initialAvoidTolls);
   const routeLoadingRef = useRef(false);
   const routeErrorRef = useRef<NavigationErrorCode | null>(null);
   const rerouteInFlightRef = useRef(false);
@@ -413,8 +436,10 @@ export function NavigationScreen({
     };
   }, [triggerReroute]);
 
-  // Foreground-only continuous live GPS subscription
+  // Foreground-only continuous live GPS subscription (only runs once gpsEnabled is true)
   useEffect(() => {
+    if (!gpsEnabled) return;
+
     const handle = gpsStarter({
       onPosition(pos, quality) {
         lastFixReceivedAtRef.current = Date.now();
@@ -518,7 +543,61 @@ export function NavigationScreen({
       clearInterval(staleTimer);
       handle.stop();
     };
-  }, [gpsStarter, gpsAttempt, requestPreviewRoute, triggerReroute, acquireWakeLock, releaseWakeLock]);
+  }, [gpsEnabled, gpsStarter, gpsAttempt, requestPreviewRoute, triggerReroute, acquireWakeLock, releaseWakeLock]);
+
+  // Enforce strict server-clock ends_at expiry when navigating to a preloaded session destination
+  useEffect(() => {
+    if (!activeSessionTarget) return;
+    const mountedAt = Date.now();
+    const serverBase = activeSessionTarget.serverNow;
+
+    const checkExpiry = () => {
+      const serverNowEst = serverBase + Math.max(0, Date.now() - mountedAt);
+      if (!hasEnded(activeSessionTarget.endsAt, serverNowEst)) return;
+
+      routeReqSeqRef.current += 1;
+      rerouteReqSeqRef.current += 1;
+      routeAbortRef.current?.abort();
+      rerouteAbortRef.current?.abort();
+      rerouteInFlightRef.current = false;
+      trackerRef.current = null;
+      setRouteLoading(false);
+      routeLoadingRef.current = false;
+      setDestination(null);
+      destinationRef.current = null;
+      setRoute(null);
+      routeRef.current = null;
+      setProgress(null);
+      setRouteError(null);
+      routeErrorRef.current = null;
+      setRerouteError(null);
+      setStepsDrawerOpen(false);
+      setPhase("idle");
+      phaseRef.current = "idle";
+      setGpsEnabled(false);
+      setGpsState("idle");
+      setPosition(null);
+      positionRef.current = null;
+      setActiveSessionTarget(null);
+      setSessionError({ reason: "expired", backHref: activeSessionTarget.backHref });
+      void releaseWakeLock();
+    };
+
+    checkExpiry();
+    const timer = setInterval(checkExpiry, 1000);
+    const onVisible = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") checkExpiry();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisible);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+    };
+  }, [activeSessionTarget, releaseWakeLock]);
 
   // Execute destination search (cancels any pending debounce timer to avoid duplicate calls)
   const runSearch = useCallback(
@@ -599,6 +678,8 @@ export function NavigationScreen({
       setSearchOpen(false);
       setSearchResults([]);
       setSearchError(null);
+      setActiveSessionTarget(null);
+      setSessionError(null);
       setDestination(dest);
       destinationRef.current = dest;
       setRoute(null);
@@ -719,6 +800,7 @@ export function NavigationScreen({
     trackerRef.current = null;
     setRouteLoading(false);
     routeLoadingRef.current = false;
+    setActiveSessionTarget(null);
     setDestination(null);
     destinationRef.current = null;
     setRoute(null);
@@ -739,7 +821,14 @@ export function NavigationScreen({
     void releaseWakeLock();
   };
 
+  const handleActivateGps = () => {
+    setGpsEnabled(true);
+    setGpsState("acquiring");
+    setGpsAttempt((n) => n + 1);
+  };
+
   const handleRetryGps = () => {
+    setGpsEnabled(true);
     setGpsState("acquiring");
     setGpsAttempt((n) => n + 1);
   };
@@ -775,8 +864,13 @@ export function NavigationScreen({
           cls: "border-signal/70 bg-obsidian/90 text-signal",
           error: false,
         };
-      case "acquiring":
       case "idle":
+        return {
+          text: t("gps.idle"),
+          cls: "border-line bg-obsidian/90 text-ash",
+          error: false,
+        };
+      case "acquiring":
         return {
           text: t("gps.acquiring"),
           cls: "border-line bg-obsidian/90 text-bone",
@@ -884,23 +978,72 @@ export function NavigationScreen({
           className="pointer-events-none absolute inset-x-0 top-0 z-20 p-3 md:p-4"
         >
           <div className="pointer-events-auto mx-auto max-w-xl border border-line bg-graphite/95 shadow-2xl backdrop-blur">
-            <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
               <div className="flex items-center gap-2">
                 <NavIcon size={16} className="text-signal" aria-hidden />
                 <span className="font-display text-xl tracking-wider text-bone">{t("headerTitle")}</span>
               </div>
-              <span
-                role="status"
-                aria-live="polite"
-                className={cn(
-                  "inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest",
-                  gpsBadge.cls,
+              <div className="flex items-center gap-2">
+                {!gpsEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleActivateGps}
+                    className="inline-flex min-h-7 items-center border border-signal bg-signal px-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-obsidian"
+                  >
+                    {t("session.activateGpsShort")}
+                  </button>
                 )}
-              >
-                <Satellite size={12} aria-hidden />
-                <span>{gpsBadge.text}</span>
-              </span>
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={cn(
+                    "inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest",
+                    gpsBadge.cls,
+                  )}
+                >
+                  <Satellite size={12} aria-hidden />
+                  <span>{gpsBadge.text}</span>
+                </span>
+              </div>
             </div>
+
+            {sessionError && (
+              <div role="alert" className="border-b border-signal bg-obsidian p-3 text-xs">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle size={16} className="mt-0.5 shrink-0 text-signal" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-signal">{t(`session.err.${sessionError.reason}.title`)}</p>
+                    <p className="mt-1 text-ash">{t(`session.err.${sessionError.reason}.body`)}</p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {sessionError.reason === "unauthenticated" && (
+                        <Link
+                          href="/login"
+                          className="inline-flex min-h-9 items-center border border-signal bg-signal px-3 font-display text-base tracking-wide text-obsidian"
+                        >
+                          {t("session.signInAction")}
+                        </Link>
+                      )}
+                      {sessionError.backHref && (
+                        <Link
+                          href={sessionError.backHref}
+                          className="inline-flex min-h-9 items-center gap-1.5 border border-line bg-graphite px-3 font-mono text-[11px] uppercase tracking-wider text-bone hover:border-signal"
+                        >
+                          <ArrowLeft size={13} aria-hidden />
+                          <span>{t("session.backToSession")}</span>
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSessionError(null)}
+                        className="inline-flex min-h-9 items-center border border-line bg-obsidian px-3 font-mono text-[11px] uppercase tracking-wider text-ash hover:text-bone"
+                      >
+                        {t("session.dismissError")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <form
               onSubmit={(ev) => {
@@ -1332,9 +1475,26 @@ export function NavigationScreen({
           <div className="pointer-events-auto mx-auto max-w-2xl border border-line bg-graphite/95 shadow-2xl backdrop-blur">
             <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
               <div className="min-w-0">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-signal">
-                  {t("destinationLabel")}
-                </span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-signal">
+                    {activeSessionTarget
+                      ? t(
+                          activeSessionTarget.source === "meeting_point"
+                            ? "session.badgeMeetingPoint"
+                            : "session.badgeVenue",
+                        )
+                      : t("destinationLabel")}
+                  </span>
+                  {activeSessionTarget && (
+                    <Link
+                      href={activeSessionTarget.backHref}
+                      className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-ash underline hover:text-bone"
+                    >
+                      <ArrowLeft size={11} aria-hidden />
+                      <span>{t("session.backToSession")}</span>
+                    </Link>
+                  )}
+                </div>
                 <h2 className="truncate font-display text-2xl tracking-wide text-bone">{destination.label}</h2>
               </div>
               <button
@@ -1399,23 +1559,89 @@ export function NavigationScreen({
             </div>
 
             <div className="p-4">
-              {!position && !routeLoading && !routeError && (
-                <div role="status" className="flex items-center justify-between gap-3 border border-line bg-obsidian p-3 text-xs">
-                  <div className="flex items-center gap-2 text-bone">
-                    <Loader2 size={15} className="animate-spin text-acid" aria-hidden />
-                    <span>{t("waitingGpsForRoute")}</span>
-                  </div>
-                  {(gpsState === "denied" || gpsState === "lost") && (
+              {!position && !routeLoading && !routeError && !gpsEnabled && (
+                <div className="space-y-3 border border-line bg-obsidian p-3">
+                  <p className="text-xs text-ash">{t("session.readyHint")}</p>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <button
                       type="button"
-                      onClick={handleRetryGps}
-                      className="min-h-8 border border-signal bg-signal px-3 font-mono text-[11px] font-semibold uppercase text-obsidian"
+                      onClick={handleActivateGps}
+                      className="inline-flex min-h-12 flex-1 touch-manipulation select-none items-center justify-center gap-2 border border-signal bg-signal px-5 font-display text-xl tracking-wider text-obsidian hover:bg-signal/90"
                     >
-                      {t("retryGps")}
+                      <NavIcon size={18} aria-hidden />
+                      <span>{t("session.activateGpsAction")}</span>
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={handleCancelNavigation}
+                      className="min-h-12 touch-manipulation select-none border border-line bg-graphite px-4 font-mono text-xs uppercase tracking-wider text-ash hover:text-bone"
+                    >
+                      {t("cancelAction")}
+                    </button>
+                  </div>
                 </div>
               )}
+
+              {!position &&
+                !routeLoading &&
+                !routeError &&
+                gpsEnabled &&
+                (gpsState === "denied" ||
+                  gpsState === "unsupported" ||
+                  gpsState === "insecure" ||
+                  gpsState === "lost") && (
+                  <div role="alert" className="border border-signal bg-obsidian p-3 text-xs">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-signal" aria-hidden />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-signal">{gpsBadge.text}</p>
+                        <p className="mt-1 text-ash">
+                          {gpsState === "denied"
+                            ? t("gps.deniedHint")
+                            : gpsState === "insecure"
+                              ? t("gps.insecureHint")
+                              : gpsState === "unsupported"
+                                ? t("gps.unsupportedHint")
+                                : t("gps.lostHint")}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {(gpsState === "denied" || gpsState === "lost") && (
+                        <button
+                          type="button"
+                          onClick={handleRetryGps}
+                          className="min-h-10 border border-signal bg-signal px-4 font-mono text-xs font-semibold uppercase tracking-wider text-obsidian"
+                        >
+                          {t("retryGps")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleCancelNavigation}
+                        className="min-h-10 border border-line bg-graphite px-4 font-mono text-xs uppercase tracking-wider text-bone"
+                      >
+                        {t("cancelAction")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {!position &&
+                !routeLoading &&
+                !routeError &&
+                gpsEnabled &&
+                (gpsState === "acquiring" || gpsState === "idle") && (
+                  <div
+                    role="status"
+                    className="flex items-center justify-between gap-3 border border-line bg-obsidian p-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2 text-bone">
+                      <Loader2 size={15} className="animate-spin text-acid" aria-hidden />
+                      <span>{t("waitingGpsForRoute")}</span>
+                    </div>
+                  </div>
+                )}
 
               {routeLoading && (
                 <div role="status" className="flex items-center gap-2.5 py-3 font-mono text-xs uppercase tracking-wider text-bone">

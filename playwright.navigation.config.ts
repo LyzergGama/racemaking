@@ -29,6 +29,8 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
+        NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: "e2e-nav-mock-anon-key",
         NAVIGATION_ROUTING_PROVIDER: "osrm",
         NAVIGATION_ROUTING_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
         NAVIGATION_OSRM_MOTORCYCLE_PROFILE: "motorcycle",

@@ -94,7 +94,7 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
         <div className="stripe" aria-hidden />
         <p className="font-mono text-xs text-ash">{t("organizer")} {s.organizer.alias ?? s.organizer.username} · @{s.organizer.username}</p>
       </header>
-      <SessionLogistics status={s.status} startsAt={s.startsAt} endsAt={s.endsAt} serverNow={serverNow}
+      <SessionLogistics sessionId={s.id} status={s.status} startsAt={s.startsAt} endsAt={s.endsAt} serverNow={serverNow}
         destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
         hasRoute={s.hasRoute} route={route} provider={provider} />
       <AutoRefresh />
