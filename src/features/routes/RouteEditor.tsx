@@ -18,7 +18,13 @@ import { createRoute, type FormState } from "./actions";
 const MapCanvas = dynamic(() => import("@/components/map/MapCanvas").then((m) => m.MapCanvas), { ssr: false });
 const iconBtn = "rm-press inline-flex min-h-11 min-w-11 items-center justify-center border border-line text-ash disabled:opacity-40";
 
-export function RouteEditor({ provider }: { provider: MapProviderConfig }) {
+export function RouteEditor({
+  provider,
+  headerSlot,
+}: {
+  provider: MapProviderConfig;
+  headerSlot?: React.ReactNode;
+}) {
   const t = useTranslations("routes");
   const tt = useTranslations();
   const ps = useTranslations("placeSearch");
@@ -70,7 +76,10 @@ export function RouteEditor({ provider }: { provider: MapProviderConfig }) {
   const check = waypointsSchema.safeParse(pts);
   const problem = pts.length > 0 && !check.success ? check.error.issues[0]?.message : undefined;
   return (
-    <div className="relative h-full min-h-[480px] bg-obsidian [--map-bottom-inset:15rem] md:[--map-bottom-inset:0px] md:[--map-right-inset:22rem]">
+    <div
+      data-testid="manual-route-editor"
+      className="relative h-full min-h-[480px] bg-obsidian [--map-bottom-inset:15rem] md:[--map-bottom-inset:0px] md:[--map-right-inset:24rem]"
+    >
       <MapCanvas provider={provider} onReady={onReady} />
       <div className="pt-safe pointer-events-none absolute left-3 right-14 top-3 z-20 md:right-auto md:w-96">
         <div className="pointer-events-auto">
@@ -82,9 +91,9 @@ export function RouteEditor({ provider }: { provider: MapProviderConfig }) {
           />
         </div>
       </div>
-      <form action={action} className="absolute inset-x-0 bottom-0 z-10 max-h-[15rem] space-y-3 overflow-y-auto border-t border-line bg-graphite p-4 md:inset-y-0 md:left-auto md:max-h-none md:w-[22rem] md:border-l md:border-t-0">
+      <form action={action} className="absolute inset-x-0 bottom-0 z-10 max-h-[18rem] space-y-3 overflow-y-auto border-t border-line bg-graphite p-4 md:inset-y-0 md:left-auto md:max-h-none md:w-[24rem] md:border-l md:border-t-0">
         <input type="hidden" name="waypoints" value={JSON.stringify(pts)} />
-        <h1 className="font-display text-2xl">{t("new")}</h1>
+        {headerSlot ?? <h1 className="font-display text-2xl">{t("new")}</h1>}
         <TechLabel>{t("hint")}</TechLabel>
         <div className="flex items-center gap-2">
           <button type="button" className={iconBtn} disabled={!hist.undo} onClick={() => drawRef.current?.undo()} aria-label={t("undo")}><Undo2 size={18} aria-hidden /></button>

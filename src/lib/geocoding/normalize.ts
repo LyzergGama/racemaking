@@ -198,14 +198,19 @@ function richnessScore(r: GeocodeResult): number {
   if (r.source === "maptiler") score += 4;
   if (r.bbox) score += 3;
   if (r.subtitle) score += 2;
-  if (r.category && r.category !== "place") score += 2;
+  if (r.category === "poi" || r.category === "circuit") score += 3;
+  else if (r.category && r.category !== "place") score += 2;
   if (r.placeId) score += 1;
+  if (typeof r.relevance === "number" && Number.isFinite(r.relevance)) {
+    score += Math.max(0, Math.min(1, r.relevance));
+  }
   return score;
 }
 
 /**
  * Deduplicate results with identical placeId or matching normalized names within 150 m
- * (or identical full normalized labels within 350 m), keeping the richer candidate.
+ * (identical full normalized labels within 350 m, or contained names within 45 m),
+ * keeping the richer candidate.
  */
 export function deduplicatePlaceResults(results: GeocodeResult[]): GeocodeResult[] {
   const out: GeocodeResult[] = [];
@@ -233,11 +238,16 @@ export function deduplicatePlaceResults(results: GeocodeResult[]): GeocodeResult
       const prevLabelKey = normalizeCompareKey(prev.label);
       const distM = haversineM([prev.lon, prev.lat], [item.lon, item.lat]);
 
-      if (
-        (itemNameKey && itemNameKey === prevNameKey && distM <= 150) ||
-        (itemLabelKey && itemLabelKey === prevLabelKey && distM <= 350) ||
-        (distM <= 25 && itemNameKey === prevNameKey)
-      ) {
+      const exactNameNear = Boolean(itemNameKey && itemNameKey === prevNameKey && distM <= 150);
+      const exactLabelNear = Boolean(itemLabelKey && itemLabelKey === prevLabelKey && distM <= 350);
+      const containedNameVeryNear = Boolean(
+        distM <= 45 &&
+          itemNameKey.length >= 4 &&
+          prevNameKey.length >= 4 &&
+          (itemNameKey.includes(prevNameKey) || prevNameKey.includes(itemNameKey)),
+      );
+
+      if (exactNameNear || exactLabelNear || containedNameVeryNear) {
         duplicateIdx = i;
         break;
       }
@@ -259,12 +269,28 @@ export function deduplicatePlaceResults(results: GeocodeResult[]): GeocodeResult
   return out;
 }
 
+function tokenizeCompareKey(norm: string): string[] {
+  return norm ? norm.split(/\s+/).filter(Boolean) : [];
+}
+
+function countMatchedTokens(queryTokens: string[], targetNorm: string): number {
+  if (queryTokens.length === 0 || !targetNorm) return 0;
+  const targetTokens = tokenizeCompareKey(targetNorm);
+  let matched = 0;
+  for (const qt of queryTokens) {
+    if (targetTokens.some((tt) => tt === qt || (qt.length >= 2 && tt.startsWith(qt)))) {
+      matched += 1;
+    }
+  }
+  return matched;
+}
+
 /**
- * Rank deduplicated results:
- * - Preserves upstream provider relevance ordering.
- * - Rewards exact/prefix query matches (so international queries like "Tokyo" or "Nurburgring" win cleanly).
- * - Gently prioritizes Indonesia ("id") by default when relevance is close.
- * - Applies gentle distance tie-breaking when passive user proximity is supplied.
+ * Rank deduplicated results fairly across dual Geographic + POI streams:
+ * - Strongly rewards exact, prefix, substring, and full multi-token name matches (e.g., "Shell BSD 4").
+ * - Uses per-stream rank + upstream relevance so neither Geo nor POI dominates purely by array order.
+ * - Gently prioritizes Indonesia ("id") by default without burying exact international matches.
+ * - Uses proximity purely as a ranking preference, never as a hard geographic filter.
  */
 export function rankPlaceResults(
   results: GeocodeResult[],
@@ -272,34 +298,55 @@ export function rankPlaceResults(
   proximity?: { lat: number; lon: number },
 ): GeocodeResult[] {
   const qNorm = normalizeCompareKey(query);
-  const total = results.length;
+  const qTokens = tokenizeCompareKey(qNorm);
 
   return results
     .map((item, idx) => {
       const nameNorm = normalizeCompareKey(item.name ?? item.label.split(",")[0] ?? item.label);
       const labelNorm = normalizeCompareKey(item.label);
-      let score = (total - idx) * 6;
+      const streamRank = item.streamRank ?? idx;
+      let score = Math.max(0, 10 - streamRank) * 1.5;
 
-      if (qNorm && nameNorm === qNorm) {
-        score += 22;
-      } else if (qNorm && nameNorm.startsWith(qNorm)) {
-        score += 12;
-      } else if (qNorm && labelNorm.includes(qNorm)) {
-        score += 5;
+      if (typeof item.relevance === "number" && Number.isFinite(item.relevance)) {
+        score += Math.max(0, Math.min(1, item.relevance)) * 14;
       }
 
-      // Gentle Indonesia priority (never large enough to bury a top exact international city/circuit match)
+      if (qNorm) {
+        const nameTokenMatches = countMatchedTokens(qTokens, nameNorm);
+        const labelTokenMatches = countMatchedTokens(qTokens, labelNorm);
+        const allInName = qTokens.length > 0 && nameTokenMatches === qTokens.length;
+        const allInLabel = qTokens.length > 0 && labelTokenMatches === qTokens.length;
+
+        if (nameNorm === qNorm) {
+          score += 60;
+        } else if (nameNorm.startsWith(qNorm)) {
+          score += 44;
+        } else if (nameNorm.includes(qNorm)) {
+          score += 38;
+        } else if (qTokens.length > 1 && allInName) {
+          score += 34;
+        } else if (qTokens.length > 1 && allInLabel) {
+          score += 24;
+        } else if (labelNorm.includes(qNorm)) {
+          score += 20;
+        } else if (qTokens.length > 0) {
+          score += (nameTokenMatches / qTokens.length) * 18 + (labelTokenMatches / qTokens.length) * 10;
+        }
+      }
+
+      // Gentle Indonesia priority (never large enough to bury an exact international match like "Tokyo")
       const isIndonesia = item.countryCode?.toLowerCase() === "id" || /\bindonesia\b/i.test(item.label);
       if (isIndonesia) {
         score += 9;
       }
 
-      // Passive proximity tie-breaker when user location is already available
+      // Passive proximity ranking preference (never filters out distant or international results)
       if (proximity) {
         const distKm = haversineM([proximity.lon, proximity.lat], [item.lon, item.lat]) / 1000;
-        if (distKm <= 25) score += 12;
-        else if (distKm <= 100) score += 7;
-        else if (distKm <= 400) score += 3;
+        if (distKm <= 5) score += 14;
+        else if (distKm <= 25) score += 10;
+        else if (distKm <= 100) score += 6;
+        else if (distKm <= 400) score += 2;
       }
 
       return { item, idx, score };

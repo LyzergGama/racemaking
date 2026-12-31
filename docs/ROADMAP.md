@@ -3,8 +3,8 @@
 **Product:** RaceMAKING by DeadLast.ltd
 **Tagline:** FIND YOUR OPPONENT.
 **Market:** Indonesia
-**Last updated:** 30 December 2026
-**Main baseline:** `50a5232` (PRs #15–#19 merged)
+**Last updated:** 31 December 2026
+**Main baseline:** `5035d04` (PRs #15–#21 merged)
 
 This document is the authoritative project roadmap. It distinguishes completed work, current remediation, planned product systems, infrastructure and launch readiness. Implementation details and binding architectural decisions belong in the corresponding Architecture Decision Records (ADRs).
 
@@ -57,7 +57,7 @@ There is no `touring` session type.
 | Architecture and application foundation | Complete |
 | Authentication and profiles | Complete |
 | Vehicle garage | Complete |
-| Interactive map and routes | Complete |
+| Interactive map and routes | Complete (Phase 4 Manual builder preserved; A-to-B route creation via `/api/navigation/route` + `GlobalPlaceSearch` implemented on `feat/m10-poi-search-and-atob-routes`, [ADR 0008](adr/0008-routes.md)) |
 | Session management | Complete |
 | Approved venue infrastructure | Complete |
 | Venue administration and track configurations | Complete |
@@ -69,7 +69,7 @@ There is no `touring` session type.
 | Phase 8 RACE session and lap timing | Complete (M8-0–M8-5 merged in PRs #14–#15, `41de05e`; real-device field validation & hosted migrations remain separate gates) |
 | Standalone In-App GPS Navigation (`/navigate`) & Session Built-In Navigation | Complete (merged in PRs #17–#18, [ADR 0020](adr/0020-in-app-gps-navigation.md); server routing/geocoding env config and real-device road validation remain external gates) |
 | M9 — Fluid Mobile UI | Complete (merged in PR #19, `50a5232`) |
-| M10 — Global Place Search & Map Discovery | IMPLEMENTED (on `feat/m10-global-place-search`, [ADR 0021](adr/0021-global-place-search.md); MapTiler primary + Photon fallback, global search with Indonesia bias across MAP / CREATE / NAVIGASI / ROUTES; awaiting review/merge and server `MAPTILER_API_KEY` / `PHOTON_BASE_URL` config) |
+| M10 — Global Place Search & Map Discovery | Complete (core & diagnostics merged in PRs #20–#21, `5035d04`; dual concurrent MapTiler Geo + POI search enhancement implemented on `feat/m10-poi-search-and-atob-routes`, [ADR 0021](adr/0021-global-place-search.md); server backend `MAPTILER_API_KEY` without HTTP-origin restriction & optional `PHOTON_BASE_URL` remain external env config) |
 | Vercel deployment | Deployed |
 | Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8/M9/M10 work) |
 | Public launch readiness | Not ready |

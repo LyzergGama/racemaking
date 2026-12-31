@@ -168,6 +168,69 @@ function bearerToken(req) {
   return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
 }
 
+const ROUTE_SHELL_TO_SENTUL = {
+  code: "Ok",
+  routes: [
+    {
+      distance: 38420,
+      duration: 3420,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [106.6651, -6.3022],
+          [106.7042, -6.3488],
+          [106.7455, -6.3941],
+          [106.7912, -6.452],
+          [106.8288, -6.4985],
+          [106.855, -6.53],
+        ],
+      },
+      legs: [
+        {
+          steps: [
+            {
+              distance: 14200,
+              duration: 1200,
+              name: "Jl. Pahlawan Seribu",
+              maneuver: { type: "depart", modifier: "straight", location: [106.6651, -6.3022], bearing_after: 135 },
+            },
+            {
+              distance: 24220,
+              duration: 2220,
+              name: "Jl. Raya Parung - Bogor",
+              maneuver: { type: "turn", modifier: "right", location: [106.7455, -6.3941], bearing_after: 140 },
+            },
+            {
+              distance: 0,
+              duration: 0,
+              name: "Sirkuit Internasional Sentul",
+              maneuver: { type: "arrive", location: [106.855, -6.53] },
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+const SAVED_ROUTES = new Map();
+let savedRouteSeq = 1;
+
+function approxRouteDistanceM(coords) {
+  let total = 0;
+  const R = 6371008.8;
+  const rad = (d) => (d * Math.PI) / 180;
+  for (let i = 1; i < coords.length; i++) {
+    const [lon1, lat1] = coords[i - 1];
+    const [lon2, lat2] = coords[i];
+    const dLat = rad(lat2 - lat1);
+    const dLon = rad(lon2 - lon1);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+    total += 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  return Math.round(total);
+}
+
 function sendJson(res, status, data) {
   res.writeHead(status, {
     "Content-Type": "application/json",
@@ -415,11 +478,63 @@ const server = http.createServer(async (req, res) => {
   ) {
     return sendJson(res, 200, null);
   }
+  // RLS-enforced saved routes RPCs & table mock for Part 2 A-to-B Route Creation E2E
+  if (url.pathname === "/rest/v1/rpc/create_route" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 401, { message: "Unauthorized" });
+    const body = await readJsonBody(req);
+    const coords = Array.isArray(body?.p_waypoints) ? body.p_waypoints : [];
+    if (coords.length < 2 || coords.length > 100) {
+      return sendJson(res, 400, { code: "23514", message: "invalid waypoint count" });
+    }
+    const id = `99990000-0000-4000-8000-${String(savedRouteSeq++).padStart(12, "0")}`;
+    SAVED_ROUTES.set(id, {
+      id,
+      owner_id: user.id,
+      title: String(body.p_title || ""),
+      description: body.p_description ?? null,
+      distance_m: approxRouteDistanceM(coords),
+      waypoints: coords,
+      geometry: body.p_geometry ?? { type: "LineString", coordinates: coords },
+      created_at: new Date().toISOString(),
+    });
+    return sendJson(res, 200, id);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_route" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 401, { message: "Unauthorized" });
+    const body = await readJsonBody(req);
+    const row = SAVED_ROUTES.get(String(body?.p_id || ""));
+    if (!row || row.owner_id !== user.id) return sendJson(res, 200, null);
+    return sendJson(res, 200, {
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      distance_m: row.distance_m,
+      waypoints: row.waypoints,
+      geometry: row.geometry,
+      created_at: row.created_at,
+    });
+  }
+
+  if (url.pathname === "/rest/v1/routes") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 200, []);
+    const mine = Array.from(SAVED_ROUTES.values())
+      .filter((r) => r.owner_id === user.id)
+      .reverse()
+      .map((r) => ({ id: r.id, title: r.title, distance_m: r.distance_m, waypoints: r.waypoints }));
+    return sendJson(res, 200, mine);
+  }
+
   if (
     url.pathname === "/rest/v1/session_join_requests" ||
     url.pathname === "/rest/v1/session_participants" ||
-    url.pathname === "/rest/v1/profiles_public" ||
-    url.pathname === "/rest/v1/routes"
+    url.pathname === "/rest/v1/profiles_public"
   ) {
     return sendJson(res, 200, []);
   }
@@ -427,10 +542,36 @@ const server = http.createServer(async (req, res) => {
   // MapTiler Geocoding primary endpoint: /geocoding/<query>.json
   if (url.pathname.startsWith("/geocoding/") && url.pathname.endsWith(".json")) {
     const rawQuery = decodeURIComponent(url.pathname.slice("/geocoding/".length, -".json".length)).toLowerCase();
+    const typesParam = (url.searchParams.get("types") || "").toLowerCase();
+    const isPoiQuery = typesParam === "poi";
+
     if (rawQuery.includes("fallbacktest") || rawQuery.includes("outagetest")) {
       return sendJson(res, 503, { message: "Simulated MapTiler upstream outage" });
     }
     const features = [];
+    if (rawQuery.includes("shell") || rawQuery.includes("bsd")) {
+      if (isPoiQuery) {
+        features.push({
+          id: "poi.shell_bsd_4",
+          text_id: "Shell BSD 4",
+          place_name_id: "Shell BSD 4, Jl. Pahlawan Seribu, Tangerang Selatan, Banten, Indonesia",
+          place_type: ["poi"],
+          relevance: 0.96,
+          center: [106.6651, -6.3022],
+          properties: { country_code: "id", categories: ["fuel", "gas_station"] },
+        });
+      } else {
+        features.push({
+          id: "place.bsd_city",
+          text_id: "BSD City",
+          place_name_id: "BSD City, Kabupaten Tangerang, Banten, Indonesia",
+          place_type: ["place"],
+          relevance: 0.88,
+          center: [106.6525, -6.3018],
+          properties: { country_code: "id" },
+        });
+      }
+    }
     if (rawQuery.includes("sentul")) {
       features.push(
         {
@@ -513,9 +654,14 @@ const server = http.createServer(async (req, res) => {
     const parts = url.pathname.split("/");
     const coordSegment = parts[4] || "";
     const [originPart] = coordSegment.split(";");
-    const [, originLatStr] = (originPart || "").split(",");
+    const [originLngStr, originLatStr] = (originPart || "").split(",");
+    const originLng = Number(originLngStr);
     const originLat = Number(originLatStr);
 
+    // BSD City / Tangerang origin (Shell BSD 4) -> realistic 38.4 km route to Sentul
+    if (Number.isFinite(originLng) && originLng < 106.75) {
+      return sendJson(res, 200, ROUTE_SHELL_TO_SENTUL);
+    }
     // If vehicle shifted south off-route (lat < -6.536), return rerouted path!
     const payload = Number.isFinite(originLat) && originLat < -6.536 ? ROUTE_REROUTED : ROUTE_INITIAL;
     return sendJson(res, 200, payload);
