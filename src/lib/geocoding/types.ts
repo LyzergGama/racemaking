@@ -42,11 +42,29 @@ export type SearchOptions = {
   language?: string;
 };
 
+export type GeocodeFailureReason =
+  | "auth_or_origin_restricted"
+  | "rate_limited"
+  | "timeout"
+  | "network"
+  | "invalid_json"
+  | "bad_request"
+  | "upstream_error";
+
+export type GeocodeFallbackDiagnostic = {
+  primaryProvider: string;
+  primaryStatus?: number;
+  primaryReason: GeocodeFailureReason;
+  fallbackProvider: string;
+};
+
 export type GeocodeSearchOutcome = {
   results: GeocodeResult[];
   provider: string;
   fallbackUsed: boolean;
   attribution?: string;
+  /** Safe operational metadata when primary failed and fallback succeeded (never contains keys, URLs, queries, or coordinates). */
+  fallbackDiagnostic?: GeocodeFallbackDiagnostic;
 };
 
 export interface GeocodingProvider {
@@ -55,10 +73,35 @@ export interface GeocodingProvider {
   searchWithMeta?(query: string, opts?: SearchOptions): Promise<GeocodeSearchOutcome>;
 }
 
-/** Error messages never contain request URLs, so API keys cannot leak into logs. */
+export type GeocodeErrorMeta = {
+  provider?: string;
+  primaryStatus?: number;
+  reason?: GeocodeFailureReason;
+  fallbackAttempted?: boolean;
+  fallbackProvider?: string;
+  fallbackStatus?: number;
+  fallbackReason?: GeocodeFailureReason;
+};
+
+/** Error messages and metadata never contain request URLs, API keys, queries, or coordinates. */
 export class GeocodeError extends Error {
-  constructor(message: string, public status?: number) {
+  readonly provider?: string;
+  readonly primaryStatus?: number;
+  readonly reason?: GeocodeFailureReason;
+  readonly fallbackAttempted?: boolean;
+  readonly fallbackProvider?: string;
+  readonly fallbackStatus?: number;
+  readonly fallbackReason?: GeocodeFailureReason;
+
+  constructor(message: string, public status?: number, meta?: GeocodeErrorMeta) {
     super(message);
+    this.provider = meta?.provider;
+    this.primaryStatus = meta?.primaryStatus;
+    this.reason = meta?.reason;
+    this.fallbackAttempted = meta?.fallbackAttempted;
+    this.fallbackProvider = meta?.fallbackProvider;
+    this.fallbackStatus = meta?.fallbackStatus;
+    this.fallbackReason = meta?.fallbackReason;
   }
 }
 

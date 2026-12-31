@@ -2,9 +2,15 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { placeSearchRequestSchema, placeSearchResultSchema } from "@/features/search/types";
 import { postProcessPlaceResults } from "@/lib/geocoding/normalize";
-import { GeocodeError, MAPTILER_ATTRIBUTION, PHOTON_ATTRIBUTION } from "@/lib/geocoding/types";
+import {
+  GeocodeError,
+  MAPTILER_ATTRIBUTION,
+  PHOTON_ATTRIBUTION,
+  type GeocodeFailureReason,
+} from "@/lib/geocoding/types";
 import { navigationSearchBurstLimiter, readBoundedJsonBody } from "@/lib/navigation/rateLimit";
 import {
+  FallbackGeocodingProvider,
   parseCoordinateQuery,
   resolveGlobalGeocoder,
   toNavigationDestination,
@@ -19,13 +25,90 @@ function clientBucket(req: NextRequest): string {
   return `places:search:${fwd || realIp || "unknown"}`;
 }
 
+export type SafePlaceSearchDiagnostic =
+  | {
+      event: "place_search_provider_error";
+      provider: string;
+      upstreamStatus: number | null;
+      reason: GeocodeFailureReason | "unknown";
+      fallbackConfigured: boolean;
+      fallbackAttempted: boolean;
+      fallbackProvider?: string;
+      fallbackStatus?: number | null;
+      fallbackReason?: GeocodeFailureReason;
+    }
+  | {
+      event: "place_search_provider_fallback";
+      primaryProvider: string;
+      primaryStatus: number | null;
+      primaryReason: GeocodeFailureReason;
+      fallbackProvider: string;
+    }
+  | {
+      event: "place_search_malformed_output";
+      provider: string;
+      fallbackUsed: boolean;
+    };
+
+/**
+ * Builds a strictly sanitized operational diagnostic record for server logs.
+ * Whitelists only provider id, HTTP status codes, and coarse failure categories:
+ * NEVER includes API keys, request URLs, headers, raw upstream bodies, queries, IPs, or coordinates.
+ */
+export function buildSafePlaceSearchErrorDiagnostic(
+  err: unknown,
+  defaultProvider: string,
+  fallbackConfigured: boolean,
+): SafePlaceSearchDiagnostic {
+  if (err instanceof GeocodeError) {
+    const upstreamStatus = err.primaryStatus ?? err.status ?? null;
+    const reason: GeocodeFailureReason =
+      err.reason ??
+      (upstreamStatus === 401 || upstreamStatus === 403
+        ? "auth_or_origin_restricted"
+        : upstreamStatus === 429
+          ? "rate_limited"
+          : upstreamStatus === 408 || upstreamStatus === 504
+            ? "timeout"
+            : upstreamStatus === 400 || upstreamStatus === 422
+              ? "bad_request"
+              : "upstream_error");
+
+    return {
+      event: "place_search_provider_error",
+      provider: err.provider ?? defaultProvider,
+      upstreamStatus,
+      reason,
+      fallbackConfigured,
+      fallbackAttempted: Boolean(err.fallbackAttempted),
+      ...(err.fallbackProvider ? { fallbackProvider: err.fallbackProvider } : {}),
+      ...(err.fallbackAttempted ? { fallbackStatus: err.fallbackStatus ?? null } : {}),
+      ...(err.fallbackReason ? { fallbackReason: err.fallbackReason } : {}),
+    };
+  }
+
+  return {
+    event: "place_search_provider_error",
+    provider: defaultProvider,
+    upstreamStatus: null,
+    reason: "unknown",
+    fallbackConfigured,
+    fallbackAttempted: false,
+  };
+}
+
+function emitSafeDiagnostic(diag: SafePlaceSearchDiagnostic): void {
+  console.warn(JSON.stringify(diag));
+}
+
 /**
  * Shared server-side POST handler powering both `/api/places/search` and `/api/navigation/search`.
  *
  * Security & privacy guarantees:
  * - Never touches Supabase `sessions`, `routes`, `meeting_point`, or private user tables.
- * - Keeps `MAPTILER_API_KEY` strictly server-side; never exposes keys in errors or responses.
- * - Never logs search queries or user proximity coordinates.
+ * - Keeps `MAPTILER_API_KEY` strictly server-side; never exposes keys in errors, logs, or responses.
+ * - Never logs search queries, IP addresses, or user proximity coordinates.
+ * - Emits only fixed-schema sanitized provider status/reason diagnostics on upstream failure/fallback.
  * - Enforces bounded JSON body (4 KB), Zod input/output validation, burst rate limiting, and `no-store`.
  */
 export async function handlePlaceSearchRequest(req: NextRequest): Promise<NextResponse> {
@@ -83,6 +166,7 @@ export async function handlePlaceSearchRequest(req: NextRequest): Promise<NextRe
     );
   }
 
+  const fallbackConfigured = geocoder instanceof FallbackGeocodingProvider;
   const limit = parsed.data.limit ?? 6;
   const proximity = parsed.data.proximity
     ? { lat: parsed.data.proximity.lat, lon: parsed.data.proximity.lng }
@@ -105,6 +189,16 @@ export async function handlePlaceSearchRequest(req: NextRequest): Promise<NextRe
           attribution: geocoder.id === "maptiler" ? MAPTILER_ATTRIBUTION : PHOTON_ATTRIBUTION,
         };
 
+    if (outcome.fallbackDiagnostic) {
+      emitSafeDiagnostic({
+        event: "place_search_provider_fallback",
+        primaryProvider: outcome.fallbackDiagnostic.primaryProvider,
+        primaryStatus: outcome.fallbackDiagnostic.primaryStatus ?? null,
+        primaryReason: outcome.fallbackDiagnostic.primaryReason,
+        fallbackProvider: outcome.fallbackDiagnostic.fallbackProvider,
+      });
+    }
+
     const processed = postProcessPlaceResults(outcome.results, parsed.data.query, {
       limit,
       proximity,
@@ -112,6 +206,11 @@ export async function handlePlaceSearchRequest(req: NextRequest): Promise<NextRe
     const normalized = processed.map(toNavigationDestination);
     const validated = z.array(placeSearchResultSchema).safeParse(normalized);
     if (!validated.success) {
+      emitSafeDiagnostic({
+        event: "place_search_malformed_output",
+        provider: outcome.provider,
+        fallbackUsed: outcome.fallbackUsed,
+      });
       return NextResponse.json(
         { code: "provider_unavailable", message: "Place search returned malformed data" },
         { status: 502, headers: NO_STORE_HEADERS },
@@ -128,6 +227,9 @@ export async function handlePlaceSearchRequest(req: NextRequest): Promise<NextRe
       { status: 200, headers: NO_STORE_HEADERS },
     );
   } catch (err) {
+    if ((err as { name?: string })?.name !== "AbortError" && !req.signal.aborted) {
+      emitSafeDiagnostic(buildSafePlaceSearchErrorDiagnostic(err, geocoder.id, fallbackConfigured));
+    }
     if (err instanceof GeocodeError && err.status === 429) {
       return NextResponse.json(
         { code: "rate_limited", message: "Search provider rate limit reached" },

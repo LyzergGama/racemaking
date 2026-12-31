@@ -102,19 +102,31 @@ export class PhotonProvider implements GeocodingProvider {
     } catch (err) {
       if (opts.signal?.aborted) throw err;
       if (timeoutSignal.aborted || (err as { name?: string })?.name === "TimeoutError") {
-        throw new GeocodeError("photon timed out", 504);
+        throw new GeocodeError("photon timed out", 504, { provider: this.id, reason: "timeout" });
       }
       if ((err as { name?: string })?.name === "AbortError") throw err;
-      throw new GeocodeError("photon unreachable", 502);
+      throw new GeocodeError("photon unreachable", 502, { provider: this.id, reason: "network" });
     }
 
-    if (!res.ok) throw new GeocodeError(`photon responded ${res.status}`, res.status);
+    if (!res.ok) {
+      const reason =
+        res.status === 401 || res.status === 403
+          ? "auth_or_origin_restricted"
+          : res.status === 429
+            ? "rate_limited"
+            : res.status === 408 || res.status === 504
+              ? "timeout"
+              : res.status === 400 || res.status === 422
+                ? "bad_request"
+                : "upstream_error";
+      throw new GeocodeError(`photon responded ${res.status}`, res.status, { provider: this.id, reason });
+    }
 
     let json: { features?: { geometry?: { coordinates?: number[] }; properties?: PhotonProperties }[] };
     try {
       json = (await res.json()) as typeof json;
     } catch {
-      throw new GeocodeError("photon returned invalid JSON", 502);
+      throw new GeocodeError("photon returned invalid JSON", 502, { provider: this.id, reason: "invalid_json" });
     }
 
     return (json.features ?? []).flatMap((f) => {

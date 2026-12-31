@@ -7,7 +7,7 @@ export default withNextIntl({
   devIndicators: false,
   experimental: { serverActions: { bodySizeLimit: "12mb" } },
   async headers() {
-    return ["/sessions", "/sessions/:path*", "/create", "/navigate", "/api/navigation/:path*"].map((source) => ({
+    return ["/sessions", "/sessions/:path*", "/create", "/navigate", "/api/navigation/:path*", "/api/places/:path*"].map((source) => ({
       source,
       headers: noStore,
     }));
