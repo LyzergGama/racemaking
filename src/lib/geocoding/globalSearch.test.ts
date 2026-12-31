@@ -18,6 +18,8 @@ import { GeocodeError, MAPTILER_ATTRIBUTION, PHOTON_ATTRIBUTION, type GeocodeRes
 import {
   FallbackGeocodingProvider,
   isEligibleFallbackError,
+  MAPTILER_GEO_TYPES,
+  MAPTILER_POI_TYPES,
   MapTilerGeocodingProvider,
   resolveGlobalGeocoder,
 } from "@/lib/navigation/search";
@@ -622,14 +624,18 @@ describe("/api/places/search & /api/navigation/search shared API route", () => {
     expect(res.headers.get("Cache-Control")).toContain("no-store");
     expect(body).toEqual({ code: "provider_unavailable", message: "Place search failed" });
 
-    // Must NOT fall back to public photon.komoot.io when PHOTON_BASE_URL is absent
-    expect(calledUrls).toHaveLength(1);
-    expect(calledUrls[0]).toContain("https://api.maptiler.com/geocoding/");
+    // Must issue both concurrent MapTiler queries (geographic + POI) and NOT fall back to public photon.komoot.io
+    expect(calledUrls).toHaveLength(2);
+    expect(calledUrls.every((u) => u.startsWith("https://api.maptiler.com/geocoding/"))).toBe(true);
+    expect(calledUrls.some((u) => new URL(u).searchParams.get("types") === MAPTILER_GEO_TYPES)).toBe(true);
+    expect(calledUrls.some((u) => new URL(u).searchParams.get("types") === MAPTILER_POI_TYPES)).toBe(true);
     expect(calledUrls.some((u) => u.includes("photon"))).toBe(false);
-    // Server-to-server request sends explicit User-Agent and no spoofed browser Origin/Referer
-    expect(seenHeaders[0]["User-Agent"]).toBe("RaceMAKING-Server/1.0");
-    expect(seenHeaders[0].Origin).toBeUndefined();
-    expect(seenHeaders[0].Referer).toBeUndefined();
+    // Server-to-server requests send explicit User-Agent and no spoofed browser Origin/Referer
+    for (const hdrs of seenHeaders) {
+      expect(hdrs["User-Agent"]).toBe("RaceMAKING-Server/1.0");
+      expect(hdrs.Origin).toBeUndefined();
+      expect(hdrs.Referer).toBeUndefined();
+    }
 
     // Emits exactly one strictly sanitized operational diagnostic record
     expect(warnSpy).toHaveBeenCalledTimes(1);
@@ -800,3 +806,343 @@ describe("/api/places/search & /api/navigation/search shared API route", () => {
     expect(consoleMatches).toEqual(["console.warn(JSON.stringify(diag)"]);
   });
 });
+
+describe("Dual MapTiler Geo + POI search (M10 POI discovery improvement)", () => {
+  const prevEnv = { ...process.env };
+  const origFetch = globalThis.fetch;
+
+  afterEach(() => {
+    process.env = { ...prevEnv };
+    globalThis.fetch = origFetch;
+    vi.restoreAllMocks();
+    navigationSearchBurstLimiter.reset();
+  });
+
+  it("issues concurrent Geo + POI MapTiler queries preserving autocomplete, fuzzyMatch, language, proximity, and limit", async () => {
+    const calls: URL[] = [];
+    let inflight = 0;
+    let maxInflight = 0;
+
+    const mt = new MapTilerGeocodingProvider({
+      apiKey: "mt-dual-key",
+      fetchImpl: (async (url: string | URL | Request) => {
+        calls.push(new URL(String(url)));
+        inflight += 1;
+        maxInflight = Math.max(maxInflight, inflight);
+        await new Promise((r) => setTimeout(r, 15));
+        inflight -= 1;
+        return new Response(JSON.stringify({ features: [] }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+
+    await mt.search("Shell BSD 4", {
+      limit: 7,
+      proximity: { lat: -6.30123, lon: 106.66456 },
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(maxInflight).toBe(2);
+
+    const typesSeen = calls.map((u) => u.searchParams.get("types")).sort();
+    expect(typesSeen).toEqual([MAPTILER_GEO_TYPES, MAPTILER_POI_TYPES].sort());
+
+    for (const u of calls) {
+      expect(u.searchParams.get("autocomplete")).toBe("true");
+      expect(u.searchParams.get("fuzzyMatch")).toBe("true");
+      expect(u.searchParams.get("language")).toBe("id,en");
+      expect(u.searchParams.get("proximity")).toBe("106.66456,-6.30123");
+      // MapTiler upstream requests include +4 headroom (capped at 10) for dedup/ranking; postProcessPlaceResults enforces exact client limit
+      expect(u.searchParams.get("limit")).toBe("10");
+      expect(u.searchParams.get("country")).toBeNull();
+    }
+  });
+
+  it('finds specific POIs like "Shell BSD 4" and ranks exact POI matches above broader area hits with full metadata', async () => {
+    process.env.MAPTILER_API_KEY = "mt-poi-key";
+    delete process.env.PHOTON_BASE_URL;
+    delete process.env.NAVIGATION_GEOCODER_PROVIDER;
+
+    globalThis.fetch = vi.fn(async (rawUrl: string | URL | Request) => {
+      const u = new URL(String(rawUrl));
+      const types = u.searchParams.get("types");
+      if (types === MAPTILER_POI_TYPES) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                id: "poi.shell_bsd_4",
+                text_id: "Shell BSD 4",
+                place_name_id: "Shell BSD 4, Jl. Pahlawan Seribu, Tangerang Selatan, Banten, Indonesia",
+                place_type: ["poi"],
+                relevance: 0.96,
+                center: [106.6651, -6.3022],
+                properties: { country_code: "id", categories: ["fuel", "gas_station"] },
+              },
+              {
+                id: "poi.shell_bsd_1",
+                text_id: "Shell BSD 1",
+                place_name_id: "Shell BSD 1, Jl. Letnan Sutopo, Tangerang Selatan, Banten, Indonesia",
+                place_type: ["poi"],
+                relevance: 0.85,
+                center: [106.6789, -6.2981],
+                properties: { country_code: "id" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      // Geographic stream returns broader area matches (what previously hid Shell BSD 4)
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              id: "place.bsd_city",
+              text_id: "BSD City",
+              place_name_id: "BSD City, Kabupaten Tangerang, Banten, Indonesia",
+              place_type: ["place"],
+              relevance: 0.92,
+              center: [106.6525, -6.3018],
+              properties: { country_code: "id" },
+            },
+            {
+              id: "municipality.tangsel",
+              text_id: "Tangerang Selatan",
+              place_name_id: "Tangerang Selatan, Banten, Indonesia",
+              place_type: ["municipality"],
+              relevance: 0.8,
+              center: [106.7178, -6.2886],
+              properties: { country_code: "id" },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const req = new NextRequest("http://localhost/api/places/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.50" },
+      body: JSON.stringify({
+        query: "Shell BSD 4",
+        proximity: { lat: -6.3, lng: 106.66 },
+        limit: 3,
+      }),
+    });
+    const res = await placesSearchPost(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      provider: string;
+      attribution: string;
+      results: Array<{ name: string; label: string; category?: string; lat: number; lng: number; placeId?: string }>;
+    };
+
+    expect(body.provider).toBe("maptiler");
+    expect(body.attribution).toBe(MAPTILER_ATTRIBUTION);
+    expect(body.results).toHaveLength(3);
+    expect(body.results[0]).toMatchObject({
+      name: "Shell BSD 4",
+      category: "poi",
+      lat: -6.3022,
+      lng: 106.6651,
+      placeId: "poi.shell_bsd_4",
+    });
+    expect(body.results[0].label).toContain("Shell BSD 4");
+  });
+
+  it("merges, deduplicates overlapping Geo + POI hits (placeId & <=45 m contained name), respects limit, and uses proximity as ranking preference only", async () => {
+    const mt = new MapTilerGeocodingProvider({
+      apiKey: "mt-merge-key",
+      fetchImpl: (async (rawUrl: string | URL | Request) => {
+        const u = new URL(String(rawUrl));
+        if (u.searchParams.get("types") === MAPTILER_POI_TYPES) {
+          return new Response(
+            JSON.stringify({
+              features: [
+                {
+                  id: "poi.spbu_exact",
+                  text_id: "SPBU Shell BSD 4",
+                  place_name_id: "SPBU Shell BSD 4, Jl. Pahlawan Seribu, Tangerang Selatan, Banten, Indonesia",
+                  place_type: ["poi"],
+                  relevance: 0.95,
+                  center: [106.66512, -6.30221], // ~3 m from geo hit
+                  properties: { country_code: "id" },
+                },
+                {
+                  id: "poi.shell_surabaya",
+                  text_id: "Shell Dharmahusada",
+                  place_name_id: "Shell Dharmahusada, Surabaya, Jawa Timur, Indonesia",
+                  place_type: ["poi"],
+                  relevance: 0.9,
+                  center: [112.7688, -7.2654], // ~680 km away — must NOT be filtered out by proximity
+                  properties: { country_code: "id" },
+                },
+                {
+                  id: "poi.dup_id",
+                  text_id: "Shell Bintaro",
+                  place_name_id: "Shell Bintaro, Tangerang Selatan, Banten, Indonesia",
+                  place_type: ["poi"],
+                  relevance: 0.88,
+                  center: [106.731, -6.275],
+                  properties: { country_code: "id" },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                id: "address.shell_bsd_4",
+                text_id: "Shell BSD 4",
+                place_name_id: "Shell BSD 4, Tangerang Selatan, Indonesia",
+                place_type: ["address"],
+                relevance: 0.8,
+                center: [106.6651, -6.3022], // <=45 m contained-name dup of SPBU Shell BSD 4
+                properties: { country_code: "id" },
+              },
+              {
+                id: "poi.dup_id",
+                text_id: "Shell Bintaro",
+                place_name_id: "Shell Bintaro",
+                place_type: ["address"],
+                center: [106.731, -6.275], // same placeId dup
+                properties: { country_code: "id" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch,
+    });
+
+    const raw = await mt.search("Shell", { proximity: { lat: -6.302, lon: 106.665 }, limit: 6 });
+    const processed = postProcessPlaceResults(raw, "Shell", {
+      proximity: { lat: -6.302, lon: 106.665 },
+      limit: 3,
+    });
+
+    // 5 raw hits collapse cleanly into 3 distinct locations (BSD 4 deduped, Bintaro deduped, Surabaya kept!)
+    expect(processed).toHaveLength(3);
+    expect(processed.map((r) => r.name)).toContain("Shell Dharmahusada");
+    // Closer Tangerang Selatan Shell stations rank ahead of distant Surabaya Shell when equally matching "Shell"
+    expect(processed[2].name).toBe("Shell Dharmahusada");
+  });
+
+  it("handles partial success gracefully: returns Geo when POI fails, returns POI when Geo fails, with zero Photon fallback", async () => {
+    const photonFetch = vi.fn(async () => new Response(JSON.stringify({ features: [] }), { status: 200 }));
+    const photon = new PhotonProvider({
+      baseUrl: "http://127.0.0.1:2322",
+      minIntervalMs: 0,
+      global: true,
+      fetchImpl: photonFetch as unknown as typeof fetch,
+    });
+
+    // Case A: POI fails (503), Geo succeeds -> returns Geo results
+    const geoOnlyMt = new MapTilerGeocodingProvider({
+      apiKey: "key",
+      fetchImpl: (async (rawUrl: string | URL | Request) => {
+        if (new URL(String(rawUrl)).searchParams.get("types") === MAPTILER_POI_TYPES) {
+          return new Response("Service Unavailable", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                id: "place.bsd",
+                text_id: "BSD City",
+                place_name_id: "BSD City, Banten, Indonesia",
+                place_type: ["place"],
+                center: [106.6525, -6.3018],
+                properties: { country_code: "id" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch,
+    });
+
+    const outcomeA = await new FallbackGeocodingProvider(geoOnlyMt, photon).searchWithMeta("BSD City");
+    expect(outcomeA.provider).toBe("maptiler");
+    expect(outcomeA.fallbackUsed).toBe(false);
+    expect(outcomeA.results).toHaveLength(1);
+    expect(outcomeA.results[0].name).toBe("BSD City");
+    expect(photonFetch).not.toHaveBeenCalled();
+
+    // Case B: Geo times out, POI succeeds -> returns POI results
+    const poiOnlyMt = new MapTilerGeocodingProvider({
+      apiKey: "key",
+      timeoutMs: 25,
+      fetchImpl: ((rawUrl: string | URL | Request, init?: RequestInit) => {
+        if (new URL(String(rawUrl)).searchParams.get("types") === MAPTILER_GEO_TYPES) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(init.signal?.reason ?? new DOMException("Timed out", "TimeoutError")),
+            );
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              features: [
+                {
+                  id: "poi.shell_bsd_4",
+                  text_id: "Shell BSD 4",
+                  place_name_id: "Shell BSD 4, Tangerang Selatan, Banten, Indonesia",
+                  place_type: ["poi"],
+                  center: [106.6651, -6.3022],
+                  properties: { country_code: "id" },
+                },
+              ],
+            }),
+            { status: 200 },
+          ),
+        );
+      }) as unknown as typeof fetch,
+    });
+
+    const outcomeB = await new FallbackGeocodingProvider(poiOnlyMt, photon).searchWithMeta("Shell BSD 4");
+    expect(outcomeB.provider).toBe("maptiler");
+    expect(outcomeB.fallbackUsed).toBe(false);
+    expect(outcomeB.results).toHaveLength(1);
+    expect(outcomeB.results[0].name).toBe("Shell BSD 4");
+    expect(photonFetch).not.toHaveBeenCalled();
+  });
+
+  it("propagates caller AbortSignal cleanly to both concurrent MapTiler queries without falling back to Photon", async () => {
+    const photonFetch = vi.fn(async () => new Response(JSON.stringify({ features: [] }), { status: 200 }));
+    const photon = new PhotonProvider({
+      baseUrl: "http://127.0.0.1:2322",
+      minIntervalMs: 0,
+      global: true,
+      fetchImpl: photonFetch as unknown as typeof fetch,
+    });
+
+    let abortedCount = 0;
+    const slowMt = new MapTilerGeocodingProvider({
+      apiKey: "key",
+      fetchImpl: ((_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            abortedCount += 1;
+            reject(init.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+          });
+        })) as unknown as typeof fetch,
+    });
+
+    const ac = new AbortController();
+    const pending = new FallbackGeocodingProvider(slowMt, photon).searchWithMeta("Shell BSD 4", {
+      signal: ac.signal,
+    });
+    setTimeout(() => ac.abort(new DOMException("User cancelled", "AbortError")), 15);
+
+    await expect(pending).rejects.toSatisfy((err: unknown) => (err as { name?: string })?.name === "AbortError");
+    expect(abortedCount).toBe(2);
+    expect(photonFetch).not.toHaveBeenCalled();
+  });
+});
+

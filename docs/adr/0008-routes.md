@@ -6,3 +6,12 @@
 - Editing a route's shape means drawing a new one; only title and description are editable.
 - Drawing uses terra-draw (line and select modes, built-in undo/redo) with its MapLibre adapter. Distance helpers are a small haversine function instead of a Turf dependency.
 - Public, coarsened or trimmed routes for non-participants are Phase 5.
+
+## Addendum (2026-12-31): Dual Route Creation Methods — Manual & A to B
+- `/routes/new` (`src/features/routes/RouteCreator.tsx`) exposes two explicit route creation methods with zero database migrations:
+  - **Method A — Manual (`RouteEditor`):** Preserves the existing TerraDraw manual drawing workflow, validation, and saved route format unchanged.
+  - **Method B — A to B (`AtoBRouteBuilder`):** Reuses the existing `/api/navigation/route` routing infrastructure ([ADR 0020](0020-in-app-gps-navigation.md)) and `GlobalPlaceSearch` ([ADR 0021](0021-global-place-search.md)) to generate road-following routes for `motorcycle`, `motor_scooter`, and `car` profiles with toll-avoidance preferences and honest toll warnings.
+- **One-shot Current Location origin:** Users may choose **Current Location** (`src/features/routes/location.ts`) or **Select Starting Point** (search or direct map tap). GPS permission is requested **only** when the user explicitly selects Current Location using a single foreground `getCurrentPosition` call (no `watchPosition`, no background tracking). If GPS is denied, unavailable, timed out, or unsupported, the UI fails closed with clear guidance and never silently substitutes a fallback coordinate. Current Location is stored strictly as a static creation-time snapshot origin.
+- **Zero-migration schema compatibility:** Generated road polylines from Valhalla/OSRM (often 200–3,000+ vertices) are deterministically simplified via local-meter Ramer-Douglas-Peucker (`src/lib/geo/simplify.ts`) into `<= 100` vertices while locking exact rounded start and end coordinates and preserving road curvature. Both Manual and A-to-B routes persist identically through the existing `createRoute` server action, `public.create_route` RPC, owner-only RLS policies, and `public.routes` constraints (`2..100` waypoints, `routes_vertices_match`, `<= 2,000 km`, Indonesia bounding box, 50 routes/user).
+- **Post-save behavior:** Saving an A-to-B route redirects to `/routes/[id]` for review/editing and never automatically starts live GPS navigation.
+

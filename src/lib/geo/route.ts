@@ -2,8 +2,8 @@ import { z } from "zod";
 import { INDONESIA_BBOX as B, ROUTE_LIMITS as L } from "./constants";
 import { routeLengthM } from "./distance";
 // Messages are i18n keys. The database re-checks everything; this gives early, friendly errors.
-const lon = z.number().finite().min(B.west).max(B.east);
-const lat = z.number().finite().min(B.south).max(B.north);
+const lon = z.number().finite().min(B.west, "routes.err.bounds").max(B.east, "routes.err.bounds");
+const lat = z.number().finite().min(B.south, "routes.err.bounds").max(B.north, "routes.err.bounds");
 export const waypointsSchema = z.array(z.tuple([lon, lat]))
   .min(L.minWaypoints, "routes.err.minWaypoints").max(L.maxWaypoints, "routes.err.maxWaypoints")
   .superRefine((pts, ctx) => {

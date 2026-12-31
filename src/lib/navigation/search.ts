@@ -1,4 +1,9 @@
-import { classifyPlaceCategory, formatPlaceParts, normalizeBbox } from "@/lib/geocoding/normalize";
+import {
+  classifyPlaceCategory,
+  deduplicatePlaceResults,
+  formatPlaceParts,
+  normalizeBbox,
+} from "@/lib/geocoding/normalize";
 import { PhotonProvider } from "@/lib/geocoding/photon";
 import {
   GeocodeError,
@@ -19,6 +24,8 @@ import { parseSafeProviderBaseUrl } from "./rateLimit";
  * Reuses RaceMAKING's existing GeocodingProvider abstraction (`src/lib/geocoding/`):
  *   - Direct coordinate input (`-6.535, 106.850`) always resolves locally with zero network calls.
  *   - MapTiler Geocoding (`MAPTILER_API_KEY`, server-only) is the PRIMARY geocoder (MapLibre-compatible terms).
+ *     Executes concurrent geographic (`address,road,place,neighbourhood,municipality,region,country`) and POI
+ *     (`poi`) queries because MapTiler disables POIs by default unless `types=poi` is requested.
  *     IMPORTANT: Server-to-server calls send no browser Origin/Referer header. The server-only `MAPTILER_API_KEY`
  *     must be a dedicated backend key WITHOUT MapTiler "Allowed HTTP origins" restrictions (separate from the
  *     origin-restricted browser tile key in `NEXT_PUBLIC_MAP_STYLE_URL` / `NEXT_PUBLIC_MAP_API_KEY`).
@@ -30,6 +37,9 @@ import { parseSafeProviderBaseUrl } from "./rateLimit";
  */
 
 type FetchLike = typeof fetch;
+
+export const MAPTILER_GEO_TYPES = "address,road,place,neighbourhood,municipality,region,country";
+export const MAPTILER_POI_TYPES = "poi";
 
 const COORD_PATTERN = /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/;
 // Soft proximity anchor (Jakarta) used when no user proximity is supplied so Indonesian queries
@@ -50,6 +60,19 @@ function extractFailureReason(err: unknown): GeocodeFailureReason {
     return err.reason ?? classifyHttpFailureReason(err.status);
   }
   return "network";
+}
+
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted || (err as { name?: string })?.name === "AbortError");
+}
+
+function errorPriority(err: unknown): number {
+  if (!(err instanceof GeocodeError)) return 1;
+  if (err.status === 401 || err.status === 403) return 5;
+  if (err.status === 429) return 4;
+  if (err.status === 400 || err.status === 422) return 3;
+  if (err.status === 504 || err.status === 408) return 2;
+  return 1;
 }
 
 /** Trim whitespace and strip a single accidental matching pair of outer quotes from env secrets. */
@@ -96,6 +119,7 @@ type MapTilerFeature = {
   place_name?: string;
   place_name_id?: string;
   place_type?: string[];
+  relevance?: number;
   bbox?: number[];
   center?: number[];
   geometry?: { coordinates?: number[] };
@@ -122,6 +146,16 @@ function extractMapTilerCountryCode(f: MapTilerFeature): string | undefined {
   return undefined;
 }
 
+function interleaveResults(a: GeocodeResult[], b: GeocodeResult[]): GeocodeResult[] {
+  const out: GeocodeResult[] = [];
+  const maxLen = Math.max(a.length, b.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < a.length) out.push(a[i]);
+    if (i < b.length) out.push(b[i]);
+  }
+  return out;
+}
+
 export class MapTilerGeocodingProvider implements GeocodingProvider {
   readonly id = "maptiler";
 
@@ -135,7 +169,11 @@ export class MapTilerGeocodingProvider implements GeocodingProvider {
     },
   ) {}
 
-  async search(query: string, opts: SearchOptions = {}): Promise<GeocodeResult[]> {
+  private async searchTyped(
+    query: string,
+    types: string,
+    opts: SearchOptions,
+  ): Promise<GeocodeResult[]> {
     const base = (this.opts.baseUrl ?? "https://api.maptiler.com").replace(/\/$/, "");
     const requestedLimit = opts.limit ?? 6;
     const globalMode = opts.global ?? true;
@@ -148,6 +186,7 @@ export class MapTilerGeocodingProvider implements GeocodingProvider {
       fuzzyMatch: "true",
       language: opts.language ?? "id,en",
       limit: String(Math.min(10, requestedLimit + 4)),
+      types,
     });
 
     if (!globalMode) {
@@ -200,6 +239,9 @@ export class MapTilerGeocodingProvider implements GeocodingProvider {
       });
     }
 
+    const isPoiStream = types === MAPTILER_POI_TYPES;
+    let streamRank = 0;
+
     return (json.features ?? []).flatMap((f) => {
       const c = f.center ?? f.geometry?.coordinates;
       if (!Array.isArray(c) || c.length < 2) return [];
@@ -224,13 +266,19 @@ export class MapTilerGeocodingProvider implements GeocodingProvider {
       const formatted = formatPlaceParts(primary, restParts, countryCode);
       if (!formatted.label) return [];
 
+      const placeTypes = f.place_type && f.place_type.length > 0 ? f.place_type : isPoiStream ? ["poi"] : undefined;
       const category = classifyPlaceCategory({
-        placeTypes: f.place_type,
+        placeTypes,
         rawCategories: f.properties?.categories,
         osmValue: f.properties?.kind,
         name: formatted.name,
       });
       const bbox = normalizeBbox(f.bbox);
+      const relevance =
+        typeof f.relevance === "number" && Number.isFinite(f.relevance)
+          ? Math.max(0, Math.min(1, f.relevance))
+          : undefined;
+      const rank = streamRank++;
 
       return [
         {
@@ -245,9 +293,55 @@ export class MapTilerGeocodingProvider implements GeocodingProvider {
           ...(countryCode ? { countryCode } : {}),
           ...(bbox ? { bbox } : {}),
           attribution: MAPTILER_ATTRIBUTION,
+          ...(relevance !== undefined ? { relevance } : {}),
+          streamRank: rank,
         },
       ];
     });
+  }
+
+  /**
+   * Executes concurrent Geographic + POI queries against MapTiler Geocoding:
+   * - Both succeed: interleaves and deduplicates merged results so POIs (e.g. "Shell BSD 4")
+   *   and geographic areas compete fairly in downstream ranking.
+   * - Partial success: returns results from whichever stream succeeded.
+   * - Both fail (or caller aborts): rethrows the highest-priority sanitized error / AbortError.
+   */
+  async search(query: string, opts: SearchOptions = {}): Promise<GeocodeResult[]> {
+    if (opts.signal?.aborted) {
+      throw opts.signal.reason ?? new DOMException("Aborted", "AbortError");
+    }
+
+    const [geoRes, poiRes] = await Promise.allSettled([
+      this.searchTyped(query, MAPTILER_GEO_TYPES, opts),
+      this.searchTyped(query, MAPTILER_POI_TYPES, opts),
+    ]);
+
+    if (opts.signal?.aborted) {
+      throw opts.signal.reason ?? new DOMException("Aborted", "AbortError");
+    }
+
+    if (geoRes.status === "fulfilled" && poiRes.status === "fulfilled") {
+      return deduplicatePlaceResults(interleaveResults(geoRes.value, poiRes.value));
+    }
+
+    if (geoRes.status === "fulfilled" && poiRes.status === "rejected") {
+      if (isAbortError(poiRes.reason, opts.signal)) throw poiRes.reason;
+      return deduplicatePlaceResults(geoRes.value);
+    }
+
+    if (geoRes.status === "rejected" && poiRes.status === "fulfilled") {
+      if (isAbortError(geoRes.reason, opts.signal)) throw geoRes.reason;
+      return deduplicatePlaceResults(poiRes.value);
+    }
+
+    // Both streams failed
+    const geoReason = geoRes.status === "rejected" ? geoRes.reason : undefined;
+    const poiReason = poiRes.status === "rejected" ? poiRes.reason : undefined;
+    if (isAbortError(geoReason, opts.signal)) throw geoReason;
+    if (isAbortError(poiReason, opts.signal)) throw poiReason;
+
+    throw errorPriority(poiReason) > errorPriority(geoReason) ? poiReason : geoReason;
   }
 
   async searchWithMeta(query: string, opts: SearchOptions = {}): Promise<GeocodeSearchOutcome> {

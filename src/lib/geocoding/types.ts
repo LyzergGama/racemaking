@@ -31,6 +31,10 @@ export type GeocodeResult = {
   countryCode?: string;
   bbox?: PlaceBbox;
   attribution?: string;
+  /** Optional upstream relevance score (0..1) used only for server-side merge ranking. */
+  relevance?: number;
+  /** Optional 0-based rank within its upstream query stream (e.g., geo vs POI) for fair dual-stream merging. */
+  streamRank?: number;
 };
 
 export type SearchOptions = {
