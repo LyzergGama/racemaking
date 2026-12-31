@@ -402,6 +402,7 @@ describe("/api/places/search & /api/navigation/search shared API route", () => {
     process.env = { ...savedEnv };
     globalThis.fetch = savedFetch;
     navigationSearchBurstLimiter.reset();
+    vi.restoreAllMocks();
   });
 
   it("returns MapTiler results for Indonesian and international queries with private no-store headers", async () => {
@@ -584,7 +585,202 @@ describe("/api/places/search & /api/navigation/search shared API route", () => {
     throw new Error("Expected burst limiter to trigger 429");
   });
 
-  it("enforces strict private-location & authorization isolation (zero Supabase/session access in public place search)", () => {
+  it("reproduces MapTiler HTTP 403 without Photon: never calls public Photon, returns 502, and emits sanitized diagnostics with zero secret/query/coordinate leaks", async () => {
+    const fakeSecret = "MT_PRIVATE_BACKEND_KEY_DO_NOT_LOG";
+    const sensitiveQuery = "Rumah Rahasia Kemang";
+    const sensitiveLat = -6.26123;
+    const sensitiveLng = 106.81456;
+    const clientIp = "198.51.100.77";
+
+    process.env.MAPTILER_API_KEY = fakeSecret;
+    delete process.env.PHOTON_BASE_URL;
+    delete process.env.NAVIGATION_GEOCODER_PROVIDER;
+
+    const calledUrls: string[] = [];
+    const seenHeaders: Array<Record<string, string>> = [];
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calledUrls.push(String(url));
+      seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
+      return new Response("Forbidden: Origin not allowed", { status: 403 });
+    }) as unknown as typeof fetch;
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const req = new NextRequest("http://localhost/api/places/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": clientIp },
+      body: JSON.stringify({
+        query: sensitiveQuery,
+        proximity: { lat: sensitiveLat, lng: sensitiveLng },
+      }),
+    });
+    const res = await placesSearchPost(req);
+    const bodyText = await res.text();
+    const body = JSON.parse(bodyText) as { code: string; message: string };
+
+    expect(res.status).toBe(502);
+    expect(res.headers.get("Cache-Control")).toContain("no-store");
+    expect(body).toEqual({ code: "provider_unavailable", message: "Place search failed" });
+
+    // Must NOT fall back to public photon.komoot.io when PHOTON_BASE_URL is absent
+    expect(calledUrls).toHaveLength(1);
+    expect(calledUrls[0]).toContain("https://api.maptiler.com/geocoding/");
+    expect(calledUrls.some((u) => u.includes("photon"))).toBe(false);
+    // Server-to-server request sends explicit User-Agent and no spoofed browser Origin/Referer
+    expect(seenHeaders[0]["User-Agent"]).toBe("RaceMAKING-Server/1.0");
+    expect(seenHeaders[0].Origin).toBeUndefined();
+    expect(seenHeaders[0].Referer).toBeUndefined();
+
+    // Emits exactly one strictly sanitized operational diagnostic record
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const loggedRaw = String(warnSpy.mock.calls[0][0]);
+    const logged = JSON.parse(loggedRaw) as Record<string, unknown>;
+    expect(logged).toEqual({
+      event: "place_search_provider_error",
+      provider: "maptiler",
+      upstreamStatus: 403,
+      reason: "auth_or_origin_restricted",
+      fallbackConfigured: false,
+      fallbackAttempted: false,
+    });
+
+    // Zero secret, query, IP, raw upstream body, or coordinate leakage in logs or HTTP response
+    for (const text of [loggedRaw, bodyText]) {
+      expect(text).not.toContain(fakeSecret);
+      expect(text).not.toContain(sensitiveQuery);
+      expect(text).not.toContain(String(sensitiveLat));
+      expect(text).not.toContain(String(sensitiveLng));
+      expect(text).not.toContain(clientIp);
+      expect(text).not.toContain("Origin not allowed");
+      expect(text).not.toContain("api.maptiler.com");
+    }
+  });
+
+  it("logs sanitized fallback and dual-failure diagnostics when MapTiler returns 403 and Photon is configured", async () => {
+    process.env.MAPTILER_API_KEY = "MT_SECRET_DUAL_CHECK";
+    process.env.PHOTON_BASE_URL = "http://127.0.0.1:2322";
+    delete process.env.NAVIGATION_GEOCODER_PROVIDER;
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // 1. Primary 403 -> Photon 200 recovery logs place_search_provider_fallback
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes("api.maptiler.com")) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              geometry: { coordinates: [107.6191, -6.9175] },
+              properties: { name: "Bandung", state: "West Java", country: "Indonesia", countrycode: "ID" },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const resOk = await placesSearchPost(
+      new NextRequest("http://localhost/api/places/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.41" },
+        body: JSON.stringify({ query: "Bandung" }),
+      }),
+    );
+    expect(resOk.status).toBe(200);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(warnSpy.mock.calls[0][0]))).toEqual({
+      event: "place_search_provider_fallback",
+      primaryProvider: "maptiler",
+      primaryStatus: 403,
+      primaryReason: "auth_or_origin_restricted",
+      fallbackProvider: "photon",
+    });
+
+    // 2. Primary 403 + Fallback 503 logs BOTH primary and fallback status/reason safely
+    warnSpy.mockClear();
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes("api.maptiler.com")) return new Response("Forbidden", { status: 403 });
+      return new Response("Service Unavailable", { status: 503 });
+    }) as unknown as typeof fetch;
+
+    const resBothDown = await placesSearchPost(
+      new NextRequest("http://localhost/api/places/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.41" },
+        body: JSON.stringify({ query: "Bandung" }),
+      }),
+    );
+    expect(resBothDown.status).toBe(502);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(warnSpy.mock.calls[0][0]))).toEqual({
+      event: "place_search_provider_error",
+      provider: "maptiler",
+      upstreamStatus: 403,
+      reason: "auth_or_origin_restricted",
+      fallbackConfigured: true,
+      fallbackAttempted: true,
+      fallbackProvider: "photon",
+      fallbackStatus: 503,
+      fallbackReason: "upstream_error",
+    });
+  });
+
+  it("keeps browser map keys strictly separate from server MAPTILER_API_KEY, strips accidental env quotes, normalizes slashes, and bounds long addresses", async () => {
+    // Browser tile key env vars MUST NEVER be reused as server geocoding credentials
+    expect(
+      resolveGlobalGeocoder({
+        NEXT_PUBLIC_MAP_API_KEY: "browser-origin-restricted-key",
+        NEXT_PUBLIC_MAP_STYLE_URL: "https://api.maptiler.com/maps/streets/style.json?key=browser-origin-restricted-key",
+      }),
+    ).toBeNull();
+
+    // Accidental surrounding quotes in MAPTILER_API_KEY are stripped cleanly; slashes in query are normalized
+    process.env.MAPTILER_API_KEY = ' "mt-clean-backend-key" ';
+    delete process.env.PHOTON_BASE_URL;
+    delete process.env.NAVIGATION_GEOCODER_PROVIDER;
+
+    let seenUrl = "";
+    const veryLongAddress = `Jl. ${"Panjang Sekali ".repeat(30)}Kabupaten Bogor, West Java, Indonesia`;
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      seenUrl = String(url);
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              id: `poi.${"9".repeat(250)}`,
+              text: "Sentul",
+              place_name: veryLongAddress,
+              place_type: ["address"],
+              center: [106.8581, -6.5352],
+              properties: { country_code: "id" },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await placesSearchPost(
+      new NextRequest("http://localhost/api/places/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.42" },
+        body: JSON.stringify({ query: "Jl. Raya Km 5/6" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(seenUrl).toContain("key=mt-clean-backend-key");
+    expect(seenUrl).not.toContain("%22");
+    expect(seenUrl).not.toContain("%2F");
+
+    const data = (await res.json()) as { results: Array<{ label: string; placeId?: string }> };
+    expect(data.results).toHaveLength(1);
+    expect(data.results[0].label.length).toBeLessThanOrEqual(300);
+    expect(data.results[0].placeId!.length).toBeLessThanOrEqual(200);
+  });
+
+  it("enforces strict private-location & authorization isolation (zero Supabase/session access and only sanitized diagnostics)", () => {
     const handlerSrc = readFileSync(path.join(process.cwd(), "src/lib/geocoding/apiHandler.ts"), "utf8");
     const routeSrc = readFileSync(path.join(process.cwd(), "src/app/api/places/search/route.ts"), "utf8");
     const searchSrc = readFileSync(path.join(process.cwd(), "src/lib/navigation/search.ts"), "utf8");
@@ -592,7 +788,15 @@ describe("/api/places/search & /api/navigation/search shared API route", () => {
     for (const rawSrc of [handlerSrc, routeSrc, searchSrc]) {
       const codeOnly = rawSrc.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
       expect(codeOnly).not.toMatch(/createClient|@\/lib\/supabase|service_role|meeting_point|session_participants|from\(["']sessions["']\)/);
+    }
+
+    // route.ts and search.ts must have zero console calls; apiHandler.ts may ONLY call console.warn inside emitSafeDiagnostic
+    for (const rawSrc of [routeSrc, searchSrc]) {
+      const codeOnly = rawSrc.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
       expect(codeOnly).not.toMatch(/console\.(log|info|debug|warn|error)/);
     }
+    const handlerCode = handlerSrc.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    const consoleMatches = handlerCode.match(/console\.\w+\([^)]*\)/g) ?? [];
+    expect(consoleMatches).toEqual(["console.warn(JSON.stringify(diag)"]);
   });
 });

@@ -14,8 +14,9 @@ RaceMAKING users need fast, reliable, Google Maps-style global place search acro
 
 ### 2.1 Reuse & Extend Existing Server-Side Geocoding (`src/lib/geocoding/`, `src/lib/navigation/search.ts`)
 - **Primary geocoder:** `MapTilerGeocodingProvider` (`MAPTILER_API_KEY`, server-only; optional SSRF-checked `MAPTILER_GEOCODING_BASE_URL`), compliant with MapLibre display terms ([ADR 0007](0007-map-provider-and-geocoding.md)).
-- **Automatic fallback:** `FallbackGeocodingProvider` automatically falls back to self-hosted `PhotonProvider` (`PHOTON_BASE_URL`, global mode) on eligible MapTiler failures: network errors, independent per-attempt 5 s timeout, malformed JSON, and HTTP `401`, `403`, `408`, `429`, `5xx`. Caller-initiated aborts (`AbortError`) and validation errors (`400`, `422`) never fall back. Set `NAVIGATION_GEOCODER_FALLBACK=disabled` to opt out.
-- **No Google Places / no fabricated results:** `GoogleGeocodingProvider` is never wired into app runtime (per ADR 0007). When neither provider is configured, the API fails closed with `503 geocoder_not_configured`; when both providers fail, it returns an honest `502 provider_unavailable` (or `429 rate_limited` if both rate-limited) and never invents or substitutes unrelated results. Direct coordinate queries (`-6.535, 106.858`) always resolve locally with zero network calls.
+  - **Strict browser vs. server key separation:** The browser map tile key (`NEXT_PUBLIC_MAP_STYLE_URL` / `NEXT_PUBLIC_MAP_API_KEY`) must stay restricted by **Allowed HTTP origins** in MapTiler Cloud. In contrast, the server-only `MAPTILER_API_KEY` must be a **dedicated backend key with NO `Allowed HTTP origins` restriction** (and no conflicting `Allowed User-Agent` restriction), because Node.js/Vercel server-to-server `fetch()` calls send no browser `Origin`/`Referer` header and MapTiler rejects origin-restricted keys with HTTP `403`.
+- **Optional automatic fallback:** `FallbackGeocodingProvider` automatically falls back to self-hosted `PhotonProvider` (`PHOTON_BASE_URL`, global mode) on eligible MapTiler failures: network errors, independent per-attempt 5 s timeout, malformed JSON, and HTTP `401`, `403`, `408`, `429`, `5xx`. Caller-initiated aborts (`AbortError`) and validation errors (`400`, `422`) never fall back. When `PHOTON_BASE_URL` is unset, no fallback is wired (the runtime **never** silently calls the public fair-use `photon.komoot.io` server). Set `NAVIGATION_GEOCODER_FALLBACK=disabled` to opt out even when `PHOTON_BASE_URL` is set.
+- **No Google Places / no fabricated results:** `GoogleGeocodingProvider` is never wired into app runtime (per ADR 0007). When neither provider is configured, the API fails closed with `503 geocoder_not_configured`; when configured providers fail, it returns an honest `502 provider_unavailable` (or `429 rate_limited`) and emits a strictly sanitized server diagnostic log (`event`, `provider`, `upstreamStatus`, `reason`, `fallbackConfigured`, `fallbackAttempted`) with zero secrets, URLs, queries, IPs, or coordinates. Direct coordinate queries (`-6.535, 106.858`) always resolve locally with zero network calls.
 
 ### 2.2 Global Coverage with Indonesia Priority (`src/lib/geocoding/normalize.ts`)
 - **No country lock-in:** Both MapTiler (`autocomplete=true`, `fuzzyMatch=true`, `language=id,en`, no `country=id` restriction) and Photon (`global: true`, no hard Indonesia `bbox`) return Indonesian and international results (cities, districts, neighborhoods, streets, addresses, landmarks, circuits, businesses/POIs).
@@ -25,10 +26,10 @@ RaceMAKING users need fast, reliable, Google Maps-style global place search acro
 
 ### 2.3 Single Shared API Handler (`POST /api/places/search` & `POST /api/navigation/search`)
 Both `/api/places/search` and `/api/navigation/search` delegate to `handlePlaceSearchRequest` (`src/lib/geocoding/apiHandler.ts`):
-- Bounded 4 KB JSON request body (`readBoundedJsonBody`), Zod input (`placeSearchRequestSchema`) and output (`placeSearchResultSchema`) validation.
+- Bounded 4 KB JSON request body (`readBoundedJsonBody`), Zod input (`placeSearchRequestSchema`) and output (`placeSearchResultSchema`) validation (with safe string bounding in `toNavigationDestination` so verbose real-world addresses never trigger spurious `502` responses).
 - Dual shared (`rateLimiter.check("navigation_search", ...)`) + in-memory per-instance burst limiter (`45 req / 60 s`).
-- Strict `Cache-Control: private, no-store, max-age=0` headers.
-- Zero Supabase queries, zero access to `sessions`, `routes`, `meeting_point`, or private user tables, and zero coordinate or query logging in application code.
+- Strict `Cache-Control: private, no-store, max-age=0` headers (both per-response and route-level in `next.config.ts`).
+- Zero Supabase queries, zero access to `sessions`, `routes`, `meeting_point`, or private user tables, and zero coordinate, query, IP, or API-key logging in application code.
 
 ### 2.4 Reusable Client Hook & Component (`src/features/search/`)
 - `usePlaceSearch`: 260 ms debounce, `AbortController` request cancellation, monotonic sequence stale-response protection, normalized `query|roundedProximity|limit` duplicate-request suppression, `submit`, `retry`, `clear`, and `setQuerySilently`.
@@ -40,6 +41,6 @@ Both `/api/places/search` and `/api/navigation/search` delegate to `handlePlaceS
   4. **ROUTES (`/routes/new`):** Embedded in `RouteEditor` to jump the MapLibre canvas before drawing waypoints (foundation for Phase 9 route sharing).
 
 ## 3. Remaining Production Prerequisites & Honest Limitations
-- **Server configuration:** Production requires `MAPTILER_API_KEY` (server-only, commercial MapTiler plan for public launch per ADR 0007) and optionally a self-hosted `PHOTON_BASE_URL` for automatic fallback. Without either variable, text search fails closed (`503 geocoder_not_configured`) while direct coordinate entry continues to work locally.
+- **Server configuration:** Production requires a dedicated backend-only `MAPTILER_API_KEY` (server-only, **no `Allowed HTTP origins` restriction** in MapTiler Cloud; commercial MapTiler plan required for public launch per ADR 0007) and optionally a self-hosted `PHOTON_BASE_URL` for automatic fallback. Without either variable, text search fails closed (`503 geocoder_not_configured`) while direct coordinate entry continues to work locally.
 - **Distributed rate limiting (Q7 blocker):** The in-memory burst limiter is per-instance only; `NoopRateLimiter` remains active until a distributed store (e.g. Redis / Upstash) is configured before public launch.
 - **Infrastructure request-body logging audit:** Application code never logs coordinates or queries, but hosting/edge access logs must be verified not to capture POST request bodies before public launch.
