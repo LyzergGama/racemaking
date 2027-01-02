@@ -40,7 +40,23 @@
     "failed": "Peta gagal dimuat",
     "failedHint": "Periksa koneksi atau konfigurasi penyedia peta, lalu coba lagi.",
     "retry": "Coba lagi",
-    "degraded": "Sebagian peta gagal dimuat."
+    "degraded": "Sebagian peta gagal dimuat.",
+    "typeFilterLabel": "Filter jenis sesi di peta",
+    "typeFilterAll": "Semua",
+    "legendToggle": "Legenda",
+    "legendTitle": "Legenda Jenis Sesi & Status",
+    "legendClose": "Tutup legenda",
+    "legendAvailabilityTitle": "Indikator Ketersediaan (Terpisah dari Warna Jenis)",
+    "quickJoin": {
+      "ariaLabel": "Gabung cepat sesi",
+      "slotsAvailable": "{available} / {capacity} slot",
+      "slotsLabel": "Slot tersisa",
+      "organizerLabel": "Penyelenggara",
+      "organizerSignInHint": "Masuk untuk melihat",
+      "viewDetails": "Detail",
+      "hideDetails": "Ringkas",
+      "close": "Tutup pratinjau cepat"
+    }
   },
   "discovery": {
     "filtersTitle": "Filter sesi",
@@ -121,7 +137,9 @@
       "timeout": "Waktu membaca lokasi habis. Pastikan sinyal GPS tersedia lalu coba lagi.",
       "insecure": "Lokasi hanya dapat dibaca melalui koneksi aman (HTTPS).",
       "unsupported": "Perangkat atau browser ini tidak mendukung pembacaan lokasi."
-    }
+    },
+    "markerCluster": "{n} sesi di area ini. Perbesar peta.",
+    "rowOrganizer": "Penyelenggara"
   },
   "sessions": {
     "title": "Sesi saya",
@@ -159,7 +177,8 @@
       "in_progress": "Berlangsung",
       "completed": "Selesai",
       "cancelled": "Dibatalkan",
-      "expired": "Kedaluwarsa"
+      "expired": "Kedaluwarsa",
+      "registrationClosed": "Pendaftaran Ditutup"
     },
     "group": {
       "ride": "RIDE",
@@ -285,7 +304,9 @@
       "touringCheckpoints": "Touring memerlukan 1–20 titik singgah dengan nama dan koordinat valid di Indonesia.",
       "customVenueRoute": "Rute khusus Track Day harus sepenuhnya berada di dalam batas venue yang disetujui.",
       "customVenueRouteRequired": "Pilih rute tersimpan yang berada di dalam batas venue.",
-      "dragConfig": "Konfigurasi jarak dan mode timing Drag Race tidak valid."
+      "dragConfig": "Konfigurasi jarak dan mode timing Drag Race tidak valid.",
+      "routeRequiredToPublish": "Pilih rute tersimpan untuk langsung mempublikasikan sesi ini, atau simpan sebagai draf dulu.",
+      "routeInvalid": "Rute yang dipilih tidak valid."
     },
     "listTz": "Waktu di daftar ditampilkan dalam WIB.",
     "geometry": {
@@ -335,12 +356,47 @@
       "emptyHint": "Event Premium yang dipublikasikan akan tampil di sini tanpa batas radius 100 km.",
       "details": "Lihat detail & gabung",
       "hideDetails": "Tutup detail"
+    },
+    "availability": {
+      "open": "TERBUKA",
+      "full": "PENUH",
+      "closed": "DITUTUP",
+      "frozen": "CHECK-IN DIBUKA"
+    },
+    "dashboard": {
+      "eyebrow": "DASHBOARD PENYELENGGARA",
+      "openRegistration": "Buka pendaftaran",
+      "closeRegistration": "Tutup pendaftaran",
+      "kpiRegistration": "Pendaftaran",
+      "kpiRoster": "Peserta aktif",
+      "kpiPending": "Permintaan masuk",
+      "regOpen": "TERBUKA",
+      "regClosed": "DITUTUP",
+      "tabsLabel": "Bagian dashboard sesi",
+      "tabOverview": "Ringkasan",
+      "tabRequests": "Permintaan & Peserta",
+      "tabLiveMap": "Peta Langsung",
+      "tabChat": "Obrolan Sesi",
+      "liveMap": {
+        "title": "Peta Peserta Langsung",
+        "sharingCount": "{n} berbagi lokasi",
+        "openFullNav": "Buka Navigasi Penuh",
+        "inactiveNote": "Peta langsung aktif saat sesi terbuka, penuh, atau sedang berlangsung sebelum waktu selesai.",
+        "noSharingYet": "Belum ada peserta yang mengaktifkan berbagi lokasi langsung.",
+        "mapUnavailable": "Konfigurasi peta belum tersedia untuk menampilkan peta langsung."
+      }
     }
   },
   "chats": {
     "title": "Obrolan",
     "empty": "Belum ada obrolan",
-    "emptyHint": "Obrolan dibuka per sesi, setelah permintaan bergabung disetujui."
+    "emptyHint": "Obrolan dibuka per sesi, setelah permintaan bergabung disetujui.",
+    "loadFailed": "Daftar obrolan sesi tidak dapat dimuat sekarang.",
+    "threadListLabel": "Daftar obrolan sesi",
+    "roleOrganizer": "ORGANIZER",
+    "roleParticipant": "PESERTA",
+    "noMessagesYet": "Belum ada pesan di sesi ini.",
+    "openSession": "Buka sesi"
   },
   "profile": {
     "title": "Profil",
@@ -364,7 +420,7 @@
   },
   "create": {
     "title": "Buat sesi",
-    "intro": "Sesi disimpan sebagai draf. Kamu mempublikasikannya sendiri dari halaman detail.",
+    "intro": "Publikasikan langsung ke peta agar pengendara bisa meminta gabung, atau simpan sebagai draf dulu.",
     "kind": "Jenis sesi",
     "ride": "RIDE",
     "rideHint": "Kumpul, konvoi, dan touring di jalan umum yang sah.",
@@ -454,6 +510,19 @@
         "pro": "Pro Tree",
         "sportsman": "Sportsman Tree"
       }
+    },
+    "submitPublish": "Publikasikan sesi",
+    "publishing": "Mempublikasikan…",
+    "publishDefaultHint": "Mempublikasikan langsung membuka pendaftaran di peta. Permintaan gabung tetap memerlukan persetujuan manual darimu.",
+    "route": {
+      "title": "Rute Sesi",
+      "requiredLabel": "Rute tersimpan (wajib untuk publikasi)",
+      "optionalLabel": "Rute tersimpan (opsional)",
+      "requiredHint": "Group Ride dan Touring wajib memiliki satu rute untuk langsung dipublikasikan. Kosongkan jika ingin menyimpan sebagai draf dulu.",
+      "optionalHint": "Lampirkan rute tersimpan jika ingin langsung terlihat oleh peserta yang disetujui.",
+      "noneOption": "— tanpa rute sekarang —",
+      "emptyHint": "Belum ada rute tersimpan?",
+      "createLink": "Buat rute baru"
     }
   },
   "system": {
@@ -1161,7 +1230,8 @@
       "beforeDeadline": "Peserta yang belum tiba baru bisa dikeluarkan setelah batas waktu kedatangan lewat.",
       "garageEmpty": "Daftarkan minimal satu kendaraan di Garasi sebelum meminta gabung.",
       "vehicleNotFound": "Kendaraan yang dipilih tidak ditemukan di Garasimu.",
-      "vehicleKindMismatch": "Jenis kendaraan tidak sesuai dengan syarat sesi ini."
+      "vehicleKindMismatch": "Jenis kendaraan tidak sesuai dengan syarat sesi ini.",
+      "registrationClosed": "Pendaftaran sesi ini sedang ditutup oleh organizer."
     },
     "rider": {
       "title": "Gabung sesi",
@@ -1289,7 +1359,9 @@
       "noProfile": "Profil tidak tersedia.",
       "applicantNote": "Hanya profil publik pemohon yang ditampilkan: nama, wilayah, dan level verifikasi.",
       "checkInOpen": "Check-in sudah dibuka. Permintaan ini tidak bisa disetujui lagi."
-    }
+    },
+    "approve": "Setujui",
+    "reject": "Tolak"
   },
   "directions": {
     "title": "Arah ke lokasi",
@@ -1384,7 +1456,19 @@
       "extended": "Batas waktu kedatangan diperpanjang sampai {time}.",
       "removed": "Organizer mengeluarkanmu dari sesi ini.",
       "participantOffRoute": "{name} terdeteksi keluar rute sekitar {dist}.",
-      "participantBehind": "{name} tertinggal sekitar {dist} di belakang rombongan."
+      "participantBehind": "{name} tertinggal sekitar {dist} di belakang rombongan.",
+      "joinRequestReceived": "{name} meminta bergabung ke {session}.",
+      "joinRequestApproved": "Permintaanmu ke {session} telah disetujui!",
+      "joinRequestRejected": "Permintaan bergabungmu ke sebuah sesi tidak disetujui oleh organizer.",
+      "manageSession": "Kelola sesi →",
+      "navigateNow": "Navigasi RaceMAKING",
+      "openSession": "Detail sesi",
+      "requestStatus": {
+        "approved": "DISETUJUI",
+        "rejected": "DITOLAK",
+        "withdrawn": "DITARIK PEMOHON",
+        "stale": "TIDAK AKTIF LAGI"
+      }
     },
     "err": {
       "signIn": "Masuk dulu.",
@@ -1859,6 +1943,54 @@
       "notFoundHint": "Catatan ini tidak ada atau bukan milik akunmu.",
       "back": "Kembali ke Riwayat Drive",
       "delete": "Hapus Riwayat Drive"
+    }
+  },
+  "chat": {
+    "title": "Obrolan Sesi",
+    "live": "LANGSUNG",
+    "synced": "TERSINKRON",
+    "refresh": "Muat ulang pesan",
+    "loading": "Memuat obrolan…",
+    "loadFailed": "Obrolan tidak dapat dimuat.",
+    "empty": "Belum ada pesan. Mulai koordinasi dengan peserta sesi ini.",
+    "organizerBadge": "ORGANIZER",
+    "readOnlyNote": "Sesi sudah berakhir. Obrolan hanya dapat dibaca.",
+    "placeholder": "Tulis pesan untuk peserta sesi…",
+    "inputLabel": "Pesan obrolan sesi",
+    "send": "Kirim",
+    "sending": "Mengirim…",
+    "privacyHint": "Hanya terlihat oleh organizer & peserta aktif sesi ini.",
+    "unavailable": "Obrolan sesi memerlukan koneksi backend aktif.",
+    "err": {
+      "unauthorized": "Kamu tidak memiliki akses ke obrolan sesi ini.",
+      "notFound": "Sesi tidak ditemukan.",
+      "closed": "Obrolan sudah ditutup karena sesi berakhir.",
+      "empty": "Pesan tidak boleh kosong.",
+      "tooLong": "Pesan maksimal 500 karakter.",
+      "sendFailed": "Pesan gagal dikirim. Coba lagi."
+    }
+  },
+  "sessionUx": {
+    "accepted": {
+      "eyebrow": "PERMINTAAN DITERIMA",
+      "headline": "YOU'RE ACCEPTED!",
+      "liveTrackingReady": "Pelacakan peserta langsung tersedia di Navigasi RaceMAKING",
+      "subtitle": "Pilih cara menuju titik temu atau mulai navigasi nanti.",
+      "ctaRacemaking": "NAVIGATE WITH RACEMAKING",
+      "ctaGoogleMaps": "Buka di Google Maps",
+      "ctaGoogleMapsUnavailable": "Tujuan Google Maps belum tersedia",
+      "ctaLater": "Nanti (ingatkan sebelum berangkat)"
+    },
+    "reminder": {
+      "ariaLabel": "Pengingat keberangkatan sesi",
+      "headline": "HEADING THERE NOW?",
+      "startingNow": "SEGERA MULAI",
+      "startsInMinutes": "MULAI {n} MNT LAGI",
+      "startsInHours": "MULAI {n} JAM LAGI",
+      "dismiss": "Tutup pengingat",
+      "ctaRacemaking": "Navigasi RaceMAKING",
+      "ctaGoogleMaps": "Google Maps",
+      "snooze": "Nanti"
     }
   }
 }

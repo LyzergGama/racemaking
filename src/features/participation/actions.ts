@@ -23,8 +23,13 @@ async function requireUser() {
   return supabase;
 }
 function refresh(sessionId: string | null) {
-  revalidatePath("/sessions"); revalidatePath("/sessions/requests");
-  if (sessionId && idSchema.safeParse(sessionId).success) { revalidatePath(`/sessions/${sessionId}`); revalidatePath(`/sessions/joined/${sessionId}`); }
+  revalidatePath("/sessions");
+  revalidatePath("/sessions/requests");
+  revalidatePath("/sessions/notifications");
+  if (sessionId && idSchema.safeParse(sessionId).success) {
+    revalidatePath(`/sessions/${sessionId}`);
+    revalidatePath(`/sessions/joined/${sessionId}`);
+  }
 }
 type Spec = { rpc: string; field: string; arg: string; sessionField?: string };
 async function run(fd: FormData, spec: Spec): Promise<JoinActionState> {
@@ -101,6 +106,23 @@ export async function openRegistration(_prev: JoinActionState, fd: FormData): Pr
   if (cur.status !== "published") return { error: "sessions.err.transition" };
   const { error } = await supabase.rpc("transition_session", { p_id: sessionId, p_to: "open" });
   if (error) return { error: mapDbError(error) };
+  refresh(sessionId);
+  return { ok: true };
+}
+/** Organizer: toggle registration open/closed without revoking already-approved participants' access (Phase 9). */
+export async function setRegistrationOpen(_prev: JoinActionState, fd: FormData): Promise<JoinActionState> {
+  const supabase = await requireUser();
+  const sessionId = str(fd, "sessionId");
+  const openFlag = str(fd, "open") === "true";
+  if (!idSchema.safeParse(sessionId).success) return { error: NOT_FOUND };
+  const { error } = await supabase.rpc("set_session_registration_open", {
+    p_session_id: sessionId,
+    p_open: openFlag,
+  });
+  if (error) {
+    const mapped = mapJoinError(error);
+    return { error: mapped === "auth.generic" ? mapDbError(error) : mapped };
+  }
   refresh(sessionId);
   return { ok: true };
 }

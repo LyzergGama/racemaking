@@ -4,7 +4,7 @@ import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 
-vi.mock("./actions", () => ({ createSessionDraft: vi.fn(), updateSession: vi.fn() }));
+vi.mock("./actions", () => ({ createSession: vi.fn(), createSessionDraft: vi.fn(), updateSession: vi.fn() }));
 vi.mock("./MeetingPointPicker", () => ({ MeetingPointPicker: () => <div /> }));
 import { SessionForm } from "./SessionForm";
 import type { TrackOption } from "./queries";

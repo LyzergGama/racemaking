@@ -56,7 +56,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
   const seqRef = useRef(0);
   const lastCompletedKeyRef = useRef<string | null>(null);
   const inFlightKeyRef = useRef<string | null>(null);
-  const skipNextDebounceRef = useRef(false);
+  const skippedQueryRef = useRef<string | null>(initialQuery.trim().length >= 2 ? initialQuery : null);
   const fetcherRef = useRef(fetcher);
   const proximityRef = useRef(proximity);
 
@@ -172,8 +172,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
   // Debounced autocomplete triggered on query changes
   useEffect(() => {
     if (!enabled) return;
-    if (skipNextDebounceRef.current) {
-      skipNextDebounceRef.current = false;
+    if (skippedQueryRef.current !== null && query === skippedQueryRef.current) {
       return;
     }
     const trimmed = query.trim();
@@ -194,6 +193,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
 
   const setQuery = useCallback(
     (next: string) => {
+      skippedQueryRef.current = null;
       setQueryState(next);
       if (next.trim().length < 2) {
         clearDebounce();
@@ -218,7 +218,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
     (next: string) => {
       clearDebounce();
       cancelInFlight();
-      skipNextDebounceRef.current = true;
+      skippedQueryRef.current = next;
       setQueryState(next);
       setOpen(false);
       setActiveIndex(-1);
@@ -238,7 +238,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
     clearDebounce();
     cancelInFlight();
     lastCompletedKeyRef.current = null;
-    skipNextDebounceRef.current = false;
+    skippedQueryRef.current = null;
     setQueryState("");
     setResults([]);
     setError(null);

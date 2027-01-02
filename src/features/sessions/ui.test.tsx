@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/id.json";
 
 vi.mock("./actions", () => ({
+  createSession: vi.fn(async () => ({})),
   createSessionDraft: vi.fn(async () => ({})), updateSession: vi.fn(async () => ({})),
   publishSession: vi.fn(async () => ({})), completeSession: vi.fn(async () => ({})),
   cancelSession: vi.fn(async () => ({})), deleteDraft: vi.fn(async () => ({})),
@@ -37,7 +38,7 @@ beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(cleanup);
 
 describe("create form", () => {
-  it("starts as RIDE: map picker, coordinates, residential confirmation and privacy text; no venue select", () => {
+  it("starts as RIDE with Publish-by-Default primary CTA and explicit Save Draft alternative", () => {
     wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     expect(screen.getByTestId("map-picker")).toBeTruthy();
     expect(document.querySelector('input[name="lat"]')).toBeTruthy();
@@ -45,8 +46,9 @@ describe("create form", () => {
     expect(screen.getByRole("checkbox", { name: /bukan lokasi tempat tinggal/ })).toBeTruthy();
     expect(screen.getByText(/Privasi lokasi/)).toBeTruthy();
     expect(screen.queryByLabelText(/Venue terverifikasi/)).toBeNull();
+    // Phase 9: Publish is default primary action; Save Draft remains explicit alternative
+    expect(screen.getByRole("button", { name: "Publikasikan sesi" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Simpan sebagai draf" })).toBeTruthy();
-    expect(screen.queryByText(/Publikasikan/)).toBeNull(); // creating never offers or implies publishing
   });
   it("RIDE: venue is optional; choosing one hides the private pin and residential claim, and COMPETE tracks never appear", async () => {
     const u = userEvent.setup();

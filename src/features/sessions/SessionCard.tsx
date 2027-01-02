@@ -4,6 +4,7 @@ import { formatInZone } from "@/lib/time/zones";
 import { cn } from "@/lib/cn";
 import { CategoryChips, SessionStatusBadge } from "./StatusBadge";
 import { editScope, groupOf } from "./lifecycle";
+import { getSessionVisualIdentity } from "./visualIdentity";
 import type { SessionListItem } from "./queries";
 
 const act = "rm-press inline-flex min-h-11 items-center border px-4 font-display text-lg tracking-[0.06em]";
@@ -11,6 +12,7 @@ const act = "rm-press inline-flex min-h-11 items-center border px-4 font-display
 export function SessionCard({ s }: { s: SessionListItem }) {
   const t = useTranslations("sessions");
   const isCompete = groupOf(s.category) === "compete";
+  const visual = getSessionVisualIdentity(s.session_kind, s.category);
   const place = s.venue
     ? `${s.venue.name} · ${s.venue.province}`
     : isCompete
@@ -18,14 +20,12 @@ export function SessionCard({ s }: { s: SessionListItem }) {
       : (s.area_label ?? t("areaNone"));
   return (
     <li
-      className={cn(
-        "rm-hud-panel border-l-4 p-4 transition-colors hover:border-ash/70",
-        isCompete ? "border-l-signal" : "border-l-acid",
-      )}
+      className="rm-hud-panel border-l-4 p-4 transition-colors hover:border-ash/70"
+      style={{ borderLeftColor: visual.hex }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CategoryChips category={s.category} sessionKind={s.session_kind} paymentStatus={s.payment_status} />
-        <SessionStatusBadge status={s.status} />
+        <SessionStatusBadge status={s.status} registrationClosed={s.registration_closed} />
       </div>
       <h2 className="mt-2.5 break-words font-display text-3xl leading-none tracking-[0.05em] text-bone">
         <Link href={`/sessions/${s.id}`} className="transition-colors hover:text-signal">

@@ -9,7 +9,7 @@ import type { MapProviderConfig } from "@/lib/map/provider";
 import type { LngLat } from "@/lib/geo/ewkb";
 import { utcToLocalInput, type ZoneCode } from "@/lib/time/zones";
 import { GlobalPlaceSearch } from "@/features/search/GlobalPlaceSearch";
-import { createSessionDraft, updateSession, type SessionFormState } from "./actions";
+import { createSession, updateSession, type SessionFormState } from "./actions";
 import { AreaField, Section, SelectField, TextField } from "./controls";
 import { MeetingPointPicker } from "./MeetingPointPicker";
 import { ScheduleFields, type Schedule } from "./ScheduleFields";
@@ -23,6 +23,7 @@ import {
   isSoloKind,
   isTouringKind,
   isTrackDayKind,
+  routePolicyForKind,
   sessionKindToCategory,
   type SessionCategory,
   type SessionGroup,
@@ -84,6 +85,7 @@ function initial(p: Props) {
       trackId: "",
       trackRouteMode: "preset_circuit" as TrackRouteMode,
       customVenueRouteId: "",
+      initialRouteId: "",
       dragDistanceM: "402",
       dragTimingMode: "standing_start",
       dragTreeMode: "pro",
@@ -115,6 +117,7 @@ function initial(p: Props) {
     trackId: "",
     trackRouteMode: "preset_circuit" as TrackRouteMode,
     customVenueRouteId: "",
+    initialRouteId: "",
     dragDistanceM: "402",
     dragTimingMode: "standing_start",
     dragTreeMode: "pro",
@@ -140,7 +143,7 @@ export function SessionForm(props: Props) {
   const [selectedPlaceLabel, setSelectedPlaceLabel] = useState<string | null>(null);
   const [client, setClient] = useState<SessionFormState>({});
   const [state, action, pending] = useActionState(
-    edit ? updateSession : createSessionDraft,
+    edit ? updateSession : createSession,
     {} as SessionFormState,
   );
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
@@ -166,6 +169,8 @@ export function SessionForm(props: Props) {
   const isPremium = f.sessionKind !== "" && isPremiumKind(f.sessionKind);
   const isTrackDay = f.sessionKind !== "" && isTrackDayKind(f.sessionKind);
   const isDrag = f.sessionKind !== "" && isDragRaceKind(f.sessionKind);
+  const rideRoutePolicy =
+    !isCompete && f.sessionKind !== "" ? routePolicyForKind(f.sessionKind) : "prohibited";
   const minCapacity = isSolo ? LIMITS.capacityMinSolo : LIMITS.capacityMin;
   const savedRoutes = props.mode === "create" ? (props.savedRoutes ?? []) : [];
 
@@ -180,6 +185,7 @@ export function SessionForm(props: Props) {
         trackId: "",
         trackRouteMode: "preset_circuit",
         customVenueRouteId: "",
+        initialRouteId: "",
         capacity: nextCap,
       };
     });
@@ -215,6 +221,8 @@ export function SessionForm(props: Props) {
   };
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    const submitter = (e.nativeEvent as SubmitEvent | undefined)?.submitter as HTMLButtonElement | null | undefined;
+    const isDraftIntent = submitter?.name === "intent" && submitter?.value === "draft";
     const raw = Object.fromEntries(
       [...new FormData(e.currentTarget).entries()].filter(([, v]) => typeof v === "string"),
     ) as Record<string, string>;
@@ -228,10 +236,23 @@ export function SessionForm(props: Props) {
             Date.now(),
             props.session.session_kind,
           );
-    if (r.ok) return;
-    e.preventDefault();
-    setClient({ error: r.error, field: r.field });
-    if (r.field) document.getElementById(r.field)?.focus();
+    if (!r.ok) {
+      e.preventDefault();
+      setClient({ error: r.error, field: r.field });
+      if (r.field) document.getElementById(r.field)?.focus();
+      return;
+    }
+    if (
+      props.mode === "create" &&
+      !isDraftIntent &&
+      f.sessionKind !== "" &&
+      routePolicyForKind(f.sessionKind) === "required" &&
+      !(raw.initialRouteId ?? "").trim()
+    ) {
+      e.preventDefault();
+      setClient({ error: "sessions.err.routeRequiredToPublish", field: "initialRouteId" });
+      document.getElementById("initialRouteId")?.focus();
+    }
   };
 
   return (
@@ -778,6 +799,39 @@ export function SessionForm(props: Props) {
           </Section>
         ))}
 
+      {!edit && (rideRoutePolicy === "required" || rideRoutePolicy === "optional") && (
+        <Section title={c("route.title")}>
+          <SelectField
+            id="initialRouteId"
+            name="initialRouteId"
+            label={
+              rideRoutePolicy === "required" ? c("route.requiredLabel") : c("route.optionalLabel")
+            }
+            value={f.initialRouteId}
+            onChange={(e) => set("initialRouteId", e.target.value)}
+            error={err("initialRouteId")}
+            hint={
+              rideRoutePolicy === "required" ? c("route.requiredHint") : c("route.optionalHint")
+            }
+          >
+            <option value="">{c("route.noneOption")}</option>
+            {savedRoutes.map((rt) => (
+              <option key={rt.id} value={rt.id}>
+                {rt.title} ({(rt.distance_m / 1000).toFixed(2)} km)
+              </option>
+            ))}
+          </SelectField>
+          {savedRoutes.length === 0 && (
+            <p className="text-xs text-ash">
+              {c("route.emptyHint")}{" "}
+              <Link href="/routes/new" className="text-signal underline">
+                {c("route.createLink")}
+              </Link>
+            </p>
+          )}
+        </Section>
+      )}
+
       {edit && scope === "full" && (
         <p role="note" className="border border-line p-3 text-xs text-ash">
           <strong>{t("edit.lockedTitle")}.</strong> {t("edit.lockedBody")}
@@ -789,10 +843,40 @@ export function SessionForm(props: Props) {
         </p>
       )}
 
+      {!edit && (
+        <p role="note" className="border border-line bg-graphite/60 px-3 py-2 text-xs text-ash">
+          {c("publishDefaultHint")}
+        </p>
+      )}
+
       <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-        <Button disabled={pending}>
-          {pending ? c("saving") : edit ? t("edit.save") : c("submit")}
-        </Button>
+        {edit ? (
+          <Button type="submit" disabled={pending}>
+            {pending ? c("saving") : t("edit.save")}
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="submit"
+              name="intent"
+              value="publish"
+              data-testid="create-publish-btn"
+              disabled={pending}
+            >
+              {pending ? c("publishing") : c("submitPublish")}
+            </Button>
+            <button
+              type="submit"
+              name="intent"
+              value="draft"
+              data-testid="create-draft-btn"
+              disabled={pending}
+              className="rm-press inline-flex min-h-11 cursor-pointer items-center border border-line bg-graphite px-4 font-mono text-xs uppercase tracking-wider text-bone hover:border-bone disabled:opacity-50"
+            >
+              {pending ? c("saving") : c("submit")}
+            </button>
+          </>
+        )}
         <Link
           href={edit ? `/sessions/${props.session.id}` : "/sessions"}
           className="inline-flex min-h-11 items-center border border-line px-4 text-sm text-ash"
