@@ -14,15 +14,33 @@ export default async function RoutesPage() {
     <div className="mx-auto max-w-2xl space-y-4 p-4 md:p-8">
       <div className="flex items-center justify-between gap-3">
         <SectionHeader>{t("title")}</SectionHeader>
-        <Link href="/routes/new" className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg tracking-wide text-signal">{t("add")}</Link>
+        <Link
+          href="/routes/new"
+          className="rm-press rm-chamfer-sm inline-flex min-h-11 items-center border border-signal bg-signal px-4 font-display text-lg tracking-[0.08em] text-obsidian hover:bg-signal/90 hover:rm-glow-signal"
+        >
+          {t("add")}
+        </Link>
       </div>
-      {!routes?.length ? <EmptyState title={t("empty")} hint={t("emptyHint")} /> : (
-        <ul>{routes.map((r) => (
-          <li key={r.id}><Link href={`/routes/${r.id}`} className="block border-b border-line py-3">
-            <div className="font-display text-2xl">{r.title}</div>
-            <TechLabel>{formatKm(r.distance_m)} · {t("points", { n: (r.waypoints as unknown[]).length })}</TechLabel>
-          </Link></li>))}
-        </ul>)}
+      <div className="stripe" aria-hidden />
+      {!routes?.length ? (
+        <EmptyState title={t("empty")} hint={t("emptyHint")} />
+      ) : (
+        <ul className="space-y-2.5">
+          {routes.map((r) => (
+            <li key={r.id}>
+              <Link
+                href={`/routes/${r.id}`}
+                className="rm-card-press rm-hud-panel block border-l-4 border-l-acid p-3.5 hover:border-ash"
+              >
+                <div className="font-display text-2xl tracking-[0.05em] text-bone">{r.title}</div>
+                <TechLabel>
+                  {formatKm(r.distance_m)} · {t("points", { n: (r.waypoints as unknown[]).length })}
+                </TechLabel>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

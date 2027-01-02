@@ -37,7 +37,7 @@ export default async function SessionsPage({
         <SectionHeader>{t("title")}</SectionHeader>
         <Link
           href="/create"
-          className="rm-press inline-flex min-h-11 items-center border border-signal bg-graphite px-4 font-display text-lg tracking-wide text-signal hover:bg-signal hover:text-obsidian"
+          className="rm-press rm-chamfer-sm inline-flex min-h-11 items-center border border-signal bg-signal px-4 font-display text-lg tracking-[0.08em] text-obsidian hover:bg-signal/90 hover:rm-glow-signal"
         >
           {t("new")}
         </Link>

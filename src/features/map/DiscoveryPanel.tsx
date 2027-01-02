@@ -161,24 +161,31 @@ export function DiscoveryPanel({
                   {t("allSessions")}
                 </button>
               )}
-              <ul className="space-y-2">
+              <ul className="space-y-2.5">
                 {list.map((s) => {
                   const frozen = isFrozenSession(s);
+                  const compete = isCompeteCategory(s.category);
                   return (
                     <li key={s.id}>
                       <button
                         type="button"
                         onClick={() => onSelect(s)}
                         className={cn(
-                          "rm-card-press block min-h-11 w-full cursor-pointer border border-line bg-obsidian/40 p-3 text-left hover:border-ash",
-                          frozen && "border-l-2 border-l-signal",
+                          "rm-card-press block min-h-11 w-full cursor-pointer border border-line border-l-4 bg-obsidian/70 p-3 text-left hover:border-ash hover:bg-obsidian/90",
+                          frozen
+                            ? "border-l-signal"
+                            : compete
+                              ? "border-l-signal"
+                              : "border-l-acid",
                         )}
                       >
                         <span className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-display text-xl leading-none tracking-wide">{t(`category.${s.category}`)}</span>
+                          <span className="font-display text-xl leading-none tracking-[0.05em] text-bone">
+                            {t(`category.${s.category}`)}
+                          </span>
                           <span className="flex flex-wrap items-center gap-1">
                             {frozen ? (
-                              <span className="border border-signal px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-widest text-signal">
+                              <span className="border border-signal bg-signal/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-widest text-signal">
                                 {t("frozenBadge")}
                               </span>
                             ) : (
@@ -187,10 +194,12 @@ export function DiscoveryPanel({
                           </span>
                         </span>
                         <span className="mt-1.5 flex items-center justify-between gap-2 font-mono text-xs text-ash">
-                          <span>{formatDateTime(s.startsAt)}</span>
-                          <span className="tabular-nums text-bone">{formatDiscoveryDistance(s.distanceM)}</span>
+                          <span className="tabular-nums">{formatDateTime(s.startsAt)}</span>
+                          <span className="border border-line bg-graphite px-1.5 py-0.5 text-[11px] tabular-nums text-bone">
+                            {formatDiscoveryDistance(s.distanceM)}
+                          </span>
                         </span>
-                        <span className="mt-0.5 block font-mono text-xs text-ash">{s.venueName ?? t("approxArea")}</span>
+                        <span className="mt-1 block font-mono text-[11px] text-ash">{s.venueName ?? t("approxArea")}</span>
                         {frozen && <span className="mt-1 block text-xs text-signal">{t("frozenNote")}</span>}
                       </button>
                     </li>

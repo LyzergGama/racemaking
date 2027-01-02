@@ -21,11 +21,16 @@ function Countdown({ startsAt, endsAt, now }: { startsAt: string; endsAt: string
   if (state.kind === "hidden") return null; // invalid schedule: no countdown, nothing else is affected
   const r = state.kind === "upcoming" ? splitRemaining(state.remainingSeconds) : null;
   return (
-    <section aria-label={t("title")} className="space-y-1 border border-line p-3">
+    <section aria-label={t("title")} className="rm-hud-panel rm-hud-brackets space-y-1 p-3.5">
       <TechLabel>{t("title")}</TechLabel>
-      {r && <p role="timer" aria-label={t("title")} className="font-display text-4xl leading-none tracking-wide">{r.days > 0 ? `${t("days", { n: r.days })} ` : ""}{formatClock(r)}</p>}
-      {state.kind === "started" && <p className="text-sm">{t("started")}</p>}
-      {state.kind === "ended" && <p className="text-sm text-ash">{t("ended")}</p>}
+      {r && (
+        <p role="timer" aria-label={t("title")} className="font-display text-4xl leading-none tracking-[0.06em] text-acid tabular-nums">
+          {r.days > 0 ? `${t("days", { n: r.days })} ` : ""}
+          {formatClock(r)}
+        </p>
+      )}
+      {state.kind === "started" && <p className="font-mono text-xs uppercase tracking-wider text-acid">{t("started")}</p>}
+      {state.kind === "ended" && <p className="font-mono text-xs text-ash">{t("ended")}</p>}
     </section>
   );
 }
@@ -51,8 +56,8 @@ export function SessionLogistics({ sessionId, status, startsAt, endsAt, serverNo
       {countdownApplies(status) && <Countdown startsAt={startsAt} endsAt={endsAt} now={now} />}
       {status === "published" && <p role="note" className="text-xs text-ash">{t("notYet")}</p>}
       {live && (
-        <section aria-label={t("title")} className="space-y-2">
-          <h2 className="font-display text-2xl">{t("title")}</h2>
+        <section aria-label={t("title")} className="rm-hud-panel space-y-2.5 p-4">
+          <h2 className="font-display text-2xl tracking-[0.05em]">{t("title")}</h2>
           {url && destination ? (
             <>
               <p className="text-sm text-ash">{t(destination.source === "meeting_point" ? "sourceMeetingPoint" : "sourceVenue")}</p>
@@ -60,7 +65,7 @@ export function SessionLogistics({ sessionId, status, startsAt, endsAt, serverNo
                 {navHref && (
                   <Link
                     href={navHref}
-                    className="rm-press inline-flex min-h-11 items-center justify-center gap-2 border border-signal bg-signal px-5 font-display text-lg tracking-wider text-obsidian hover:bg-signal/90"
+                    className="rm-press rm-chamfer-sm inline-flex min-h-11 items-center justify-center gap-2 border border-signal bg-signal px-5 font-display text-lg tracking-[0.08em] text-obsidian hover:bg-signal/90 hover:rm-glow-signal"
                   >
                     <Navigation size={18} aria-hidden />
                     <span>{t("navigateWithRacemaking")}</span>
@@ -70,7 +75,7 @@ export function SessionLogistics({ sessionId, status, startsAt, endsAt, serverNo
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rm-press inline-flex min-h-11 items-center justify-center gap-2 border border-line bg-graphite px-4 font-display text-lg tracking-wide text-bone hover:border-signal"
+                  className="rm-press inline-flex min-h-11 items-center justify-center gap-2 border border-line bg-obsidian/80 px-4 font-display text-lg tracking-wide text-bone hover:border-signal"
                 >
                   <ExternalLink size={16} aria-hidden />
                   <span>{t("open")}</span>

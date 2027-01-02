@@ -29,15 +29,25 @@ export default async function ProfilePage() {
       <SectionHeader>{t("title")}</SectionHeader>
       <div className="stripe" aria-hidden />
       <PhotoSlot alt={a("profileCover")} className="h-40" />
-      <div className="flex flex-wrap gap-2.5">
-        <Link href="/profile/garage" className="rm-press inline-flex min-h-11 items-center border border-line bg-graphite px-4 font-mono text-xs uppercase tracking-widest text-bone hover:border-signal">
-          {t("garage")}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Link
+          href="/profile/garage"
+          className="rm-press rm-hud-panel rm-hud-brackets flex min-h-12 items-center justify-between px-4 font-mono text-xs uppercase tracking-[0.16em] text-bone hover:border-signal hover:text-signal"
+        >
+          <span>{t("garage")}</span>
+          <span className="text-[10px] text-signal" aria-hidden>→</span>
         </Link>
-        <Link href="/routes" className="rm-press inline-flex min-h-11 items-center border border-line bg-graphite px-4 font-mono text-xs uppercase tracking-widest text-bone hover:border-signal">
-          {t("routes")}
+        <Link
+          href="/routes"
+          className="rm-press rm-hud-panel rm-hud-brackets flex min-h-12 items-center justify-between px-4 font-mono text-xs uppercase tracking-[0.16em] text-bone hover:border-acid hover:text-acid"
+        >
+          <span>{t("routes")}</span>
+          <span className="text-[10px] text-acid" aria-hidden>→</span>
         </Link>
       </div>
-      {profile ? <ProfileForm profile={profile} /> : <EmptyState title={t("empty")} hint={t("notConfigured")} />}
+      <div className="rm-hud-panel p-5">
+        {profile ? <ProfileForm profile={profile} /> : <EmptyState title={t("empty")} hint={t("notConfigured")} />}
+      </div>
       <LogoutButton />
     </div>
   );
