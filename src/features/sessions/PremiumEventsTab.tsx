@@ -95,7 +95,11 @@ export function PremiumEventsTab({ enabled = backendConfigured }: { enabled?: bo
           {sessions.map((s) => {
             const expanded = openId === s.id;
             return (
-              <li key={s.id} className="rm-hud-panel space-y-3 border-l-4 border-l-signal p-4">
+              <li
+                key={s.id}
+                className="rm-hud-panel space-y-3 border-l-4 p-4"
+                style={{ borderLeftColor: "#FBBF24" }}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CategoryChips
                     category={s.category}

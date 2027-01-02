@@ -13,20 +13,27 @@ import { backendConfigured } from "@/lib/env";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import { GlobalPlaceSearch } from "@/features/search/GlobalPlaceSearch";
 import type { PlaceSearchResult } from "@/features/search/types";
+import type { SessionKind } from "@/features/sessions/lifecycle";
+import { getSessionVisualIdentity } from "@/features/sessions/visualIdentity";
 import { DiscoveryBoundaryOverlay } from "./DiscoveryBoundaryOverlay";
 import { DiscoveryFilters } from "./DiscoveryFilters";
 import { DiscoveryMarkersLayer } from "./DiscoveryMarkersLayer";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { MapWorldHud } from "./MapWorldHud";
+import { QuickJoinPopup } from "./QuickJoinPopup";
 import { focusMapOnPlace, SelectedPlaceCard, SelectedPlaceOverlay } from "./SelectedPlaceOverlay";
+import { SessionTypeFilterBar, type MapTypeFilterValue } from "./SessionTypeFilterBar";
 import { VenueGeometryOverlay } from "./VenueGeometryOverlay";
 import { geodesicCircleBounds } from "./discovery/circle";
 import type { MapStatus } from "./discovery/mapStatus";
+import { useSessionQuickPreview, useSessionsMapMeta } from "./discovery/quickPreview";
 import { groupIntoSpots } from "./discovery/spots";
 import {
   activeFilterCount,
+  isCompeteCategory,
   type DiscoveryFilters as Filters,
   type DiscoveryOrigin,
+  type DiscoveryResult,
   type DiscoverySort,
   type PublicSession,
 } from "./discovery/types";
@@ -64,9 +71,11 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const [mapAttempt, setMapAttempt] = useState(0);
   const [filters, setFilters] = useState<Filters>(initialMapMemory.filters);
   const [sort, setSort] = useState<DiscoverySort>(initialMapMemory.sort);
+  const [typeFilter, setTypeFilter] = useState<MapTypeFilterValue>("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(initialMapMemory.selectedSpotKey);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(initialMapMemory.selectedSessionId);
+  const [quickJoinOpen, setQuickJoinOpen] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<PlaceSearchResult | null>(initialMapMemory.selectedPlace);
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>(initialMapMemory.sheetSnap);
   const framedOriginRef = useRef<number | null>(initialMapMemory.framedOriginAt);
@@ -78,23 +87,67 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
     sort,
     backendConfigured,
   );
-  const spots = useMemo(() => (state.result ? groupIntoSpots(state.result.sessions, sort) : []), [state.result, sort]);
 
-  const selectedVenueSession = useMemo(
-    () => spots.flatMap((p) => p.sessions).find((x) => x.id === selectedSessionId && x.venueId) ?? null,
+  const rawSessions = useMemo(() => state.result?.sessions ?? [], [state.result]);
+  const mapMeta = useSessionsMapMeta(rawSessions, backendConfigured);
+
+  // Counts per 9-kind session type (for filter chips & legend)
+  const countsByKind = useMemo(() => {
+    const counts = new Map<SessionKind, number>();
+    for (const s of rawSessions) {
+      const k = getSessionVisualIdentity(mapMeta.get(s.id)?.sessionKind ?? null, s.category).kind;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return counts;
+  }, [rawSessions, mapMeta]);
+
+  // Client-side 9-kind filter: zero extra sessions_nearby RPC calls
+  const filteredResult = useMemo<DiscoveryResult | null>(() => {
+    if (!state.result) return null;
+    if (typeFilter === "all") return state.result;
+    const sessions = state.result.sessions.filter((s) => {
+      if (typeFilter === "ride") return !isCompeteCategory(s.category);
+      if (typeFilter === "compete") return isCompeteCategory(s.category);
+      const kind = getSessionVisualIdentity(mapMeta.get(s.id)?.sessionKind ?? null, s.category).kind;
+      return kind === typeFilter;
+    });
+    return { ...state.result, sessions };
+  }, [state.result, typeFilter, mapMeta]);
+
+  const spots = useMemo(
+    () => (filteredResult ? groupIntoSpots(filteredResult.sessions, sort) : []),
+    [filteredResult, sort],
+  );
+
+  const selectedSession = useMemo(
+    () => spots.flatMap((p) => p.sessions).find((x) => x.id === selectedSessionId) ?? null,
     [spots, selectedSessionId],
   );
-  const venueGeometry = useVenueGeometry(selectedVenueSession?.id ?? null, backendConfigured);
 
-  // Close filter popover with Escape key for responsive mobile/desktop ergonomics.
+  const selectedVenueSession = useMemo(
+    () => (selectedSession?.venueId ? selectedSession : null),
+    [selectedSession],
+  );
+  const venueGeometry = useVenueGeometry(selectedVenueSession?.id ?? null, backendConfigured);
+  const quickPreview = useSessionQuickPreview(selectedSessionId, backendConfigured);
+
+  // Close filter popover or Quick Join popup with Escape key.
   useEffect(() => {
-    if (!filtersOpen) return;
+    if (!filtersOpen && !quickJoinOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFiltersOpen(false);
+      if (e.key === "Escape") {
+        if (filtersOpen) setFiltersOpen(false);
+        else if (quickJoinOpen) {
+          setQuickJoinOpen(false);
+          setSelectedSpotKey(null);
+          setSelectedSessionId(null);
+          shellStore.patchMapMemory({ selectedSpotKey: null, selectedSessionId: null });
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [filtersOpen]);
+  }, [filtersOpen, quickJoinOpen, shellStore]);
 
   // Frame the fixed 100 km circle ONCE per newly acquired GPS origin (never on user pan/zoom or camera restoration).
   useEffect(() => {
@@ -133,6 +186,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   }, []);
 
   const clearSelection = useCallback(() => {
+    setQuickJoinOpen(false);
     setSelectedSpotKey(null);
     setSelectedSessionId(null);
     shellStore.patchMapMemory({ selectedSpotKey: null, selectedSessionId: null });
@@ -141,6 +195,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const handleSelectPlace = useCallback(
     (place: PlaceSearchResult) => {
       setFiltersOpen(false);
+      setQuickJoinOpen(false);
       setSelectedPlace(place);
       shellStore.patchMapMemory({ selectedPlace: place });
       if (map) {
@@ -174,6 +229,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const back = useCallback(() => {
     const spot = spots.find((s) => s.key === selectedSpotKey);
     if (selectedSessionId && spot && spot.sessions.length > 1) {
+      setQuickJoinOpen(false);
       setSelectedSessionId(null);
       shellStore.patchMapMemory({ selectedSessionId: null });
     } else {
@@ -184,23 +240,32 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const onSelectSpot = useCallback(
     (key: string) => {
       const spot = spots.find((s) => s.key === key);
-      const nextSessionId = spot && spot.sessions.length === 1 ? spot.sessions[0].id : null;
+      const isSingle = Boolean(spot && spot.sessions.length === 1);
+      const nextSessionId = isSingle && spot ? spot.sessions[0].id : null;
+      setFiltersOpen(false);
       setSelectedSpotKey(key);
       setSelectedSessionId(nextSessionId);
+      setQuickJoinOpen(isSingle);
       shellStore.patchMapMemory({ selectedSpotKey: key, selectedSessionId: nextSessionId });
-      setSheetSnap((cur) => {
-        const next = cur === "peek" ? "half" : cur;
-        shellStore.patchMapMemory({ sheetSnap: next });
-        return next;
-      });
+
+      if (isSingle && spot) {
+        map?.easeTo({ center: [spot.lon, spot.lat], duration: 350 });
+      } else {
+        setSheetSnap((cur) => {
+          const next = cur === "peek" ? "half" : cur;
+          shellStore.patchMapMemory({ sheetSnap: next });
+          return next;
+        });
+      }
     },
-    [spots, shellStore],
+    [spots, map, shellStore],
   );
 
   const onSelectSession = useCallback(
     (s: PublicSession) => {
       const spot = spots.find((p) => p.sessions.some((x) => x.id === s.id));
       const nextSpotKey = spot?.key ?? null;
+      setQuickJoinOpen(false);
       setSelectedSpotKey(nextSpotKey);
       setSelectedSessionId(s.id);
       shellStore.patchMapMemory({ selectedSpotKey: nextSpotKey, selectedSessionId: s.id });
@@ -230,6 +295,14 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
       clearSelection();
     },
     [shellStore, clearSelection],
+  );
+
+  const changeTypeFilter = useCallback(
+    (next: MapTypeFilterValue) => {
+      setTypeFilter(next);
+      clearSelection();
+    },
+    [clearSelection],
   );
 
   /** Camera-only Re-center: moves camera back to the active origin and 100 km boundary. Zero GPS calls, zero RPC calls. */
@@ -285,9 +358,10 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
       {provider && backendConfigured && (
         <DiscoveryMarkersLayer
           map={map}
-          result={state.result}
+          result={filteredResult}
           sort={sort}
           selectedSpotKey={selectedSpotKey}
+          mapMeta={mapMeta}
           onSelectSpot={onSelectSpot}
         />
       )}
@@ -351,6 +425,14 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
           </button>
         </div>
 
+        {backendConfigured && !filtersOpen && !selectedPlace && (
+          <SessionTypeFilterBar
+            value={typeFilter}
+            onChange={changeTypeFilter}
+            countsByKind={countsByKind}
+          />
+        )}
+
         {backendConfigured && filtersOpen && (
           <div className="rm-dropdown-in pointer-events-auto w-full max-w-sm shadow-2xl">
             <DiscoveryFilters id={filtersId} filters={filters} onChange={changeFilters} sort={sort} onSortChange={changeSort} />
@@ -381,9 +463,24 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         </div>
       </div>
 
+      {/* Compact native-style Quick Join popup when tapping a single session marker on the map */}
+      {quickJoinOpen && selectedSession && (
+        <div className="pointer-events-none absolute inset-x-3 bottom-[calc(8.75rem+env(safe-area-inset-bottom))] z-30 flex justify-center md:bottom-5 md:left-4 md:right-[21.5rem] md:justify-start">
+          <QuickJoinPopup
+            key={selectedSession.id}
+            session={selectedSession}
+            mapMeta={mapMeta.get(selectedSession.id) ?? null}
+            preview={quickPreview.preview}
+            previewLoading={quickPreview.loading}
+            venueGeometry={venueGeometry}
+            onClose={clearSelection}
+          />
+        </div>
+      )}
+
       <MapWorldHud
         camera={hudCamera}
-        sessionCount={originState.status === "ready" && state.result ? state.result.sessions.length : null}
+        sessionCount={originState.status === "ready" && filteredResult ? filteredResult.sessions.length : null}
         originActive={Boolean(origin)}
       />
 
@@ -409,8 +506,10 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         sort={sort}
         onSortChange={changeSort}
         spots={spots}
-        selectedSpotKey={selectedSpotKey}
-        selectedSessionId={selectedSessionId}
+        mapMeta={mapMeta}
+        selectedQuickPreview={quickPreview.preview}
+        selectedSpotKey={quickJoinOpen ? null : selectedSpotKey}
+        selectedSessionId={quickJoinOpen ? null : selectedSessionId}
         onSelect={onSelectSession}
         onBack={back}
         onRetryDiscovery={retryDiscovery}
@@ -421,3 +520,4 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
     </div>
   );
 }
+

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { StatusPill, TechLabel, VerificationBadge } from "@/components/ui";
-import { cn } from "@/lib/cn";
 import { backendConfigured } from "@/lib/env";
 import { formatDateTime } from "@/lib/format";
 import { formatDiscoveryDistance } from "@/features/map/discovery/distance";
@@ -14,6 +13,8 @@ import type { JoinReadClient } from "@/features/participation/useMyJoinRequests"
 import { GeoSchematic } from "@/features/venues/GeoPreview";
 import { toPreviewData } from "./geometry";
 import { CategoryChips } from "./StatusBadge";
+import { getSessionVisualIdentity } from "./visualIdentity";
+import type { SessionKind } from "./lifecycle";
 
 /**
  * Dedicated public-safe nearby session card for /sessions?tab=nearby (ADR 0018).
@@ -22,9 +23,13 @@ import { CategoryChips } from "./StatusBadge";
  */
 export function NearbySessionCard({
   session: s,
+  sessionKind,
+  paymentStatus,
   getJoinClient,
 }: {
   session: PublicSession;
+  sessionKind?: SessionKind | null;
+  paymentStatus?: "coming_soon" | null;
   getJoinClient?: () => JoinReadClient;
 }) {
   const t = useTranslations("discovery");
@@ -32,17 +37,16 @@ export function NearbySessionCard({
   const [expanded, setExpanded] = useState(false);
   const frozen = isFrozenSession(s);
   const compete = isCompeteCategory(s.category);
+  const visual = getSessionVisualIdentity(sessionKind, s.category);
   const venueGeometry = useVenueGeometry(expanded && s.venueId ? s.id : null, backendConfigured);
 
   return (
     <li
-      className={cn(
-        "border border-line border-l-4 bg-graphite p-4 transition-colors hover:border-ash/60",
-        compete ? "border-l-signal" : "border-l-acid",
-      )}
+      className="border border-line border-l-4 bg-graphite p-4 transition-colors hover:border-ash/60"
+      style={{ borderLeftColor: visual.hex }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <CategoryChips category={s.category} />
+        <CategoryChips category={s.category} sessionKind={sessionKind} paymentStatus={paymentStatus} />
         <div className="flex flex-wrap items-center gap-2">
           <span className="border border-line bg-obsidian px-2 py-0.5 font-mono text-xs tabular-nums text-bone">
             {formatDiscoveryDistance(s.distanceM)}

@@ -10,10 +10,13 @@ import { backendConfigured } from "@/lib/env";
 import { formatDateTime } from "@/lib/format";
 import { JoinPanel } from "@/features/participation/JoinPanel";
 import { toPreviewData } from "@/features/sessions/geometry";
+import { CategoryChips, SessionAvailabilityBadge } from "@/features/sessions/StatusBadge";
+import { deriveAvailabilityState, getSessionVisualIdentity } from "@/features/sessions/visualIdentity";
 import { GeoSchematic } from "@/features/venues/GeoPreview";
 import type { DiscoveryState } from "./discovery/controller";
 import { formatDiscoveryDistance } from "./discovery/distance";
 import type { OriginState } from "./discovery/originStore";
+import type { SessionMapMeta, SessionQuickPreview } from "./discovery/quickPreview";
 import { compareSessions, type Spot } from "./discovery/spots";
 import { DISCOVERY_SORTS, isCompeteCategory, isFrozenSession, type DiscoverySort, type PublicSession } from "./discovery/types";
 import type { VenueGeometryState } from "./discovery/useVenueGeometry";
@@ -28,6 +31,8 @@ type Props = {
   sort: DiscoverySort;
   onSortChange: (sort: DiscoverySort) => void;
   spots: Spot[];
+  mapMeta?: ReadonlyMap<string, SessionMapMeta>;
+  selectedQuickPreview?: SessionQuickPreview | null;
   selectedSpotKey: string | null;
   selectedSessionId: string | null;
   onSelect: (session: PublicSession) => void;
@@ -40,8 +45,8 @@ type Props = {
 
 /**
  * Side/bottom discovery sheet on /map: displays location-required state, nearby session list within the fixed 100 km radius,
- * distance, sorting, frozen check-in indicators, truncation notice, and safe public preview.
- * Uses only fields returned by public.sessions_nearby.
+ * distance, sorting, 9-kind visual identity, frozen check-in indicators, truncation notice, and safe public preview.
+ * Uses only fields returned by public.sessions_nearby (+ optional safe visual metadata and authenticated quick preview).
  */
 export function DiscoveryPanel({
   venueGeometry,
@@ -51,6 +56,8 @@ export function DiscoveryPanel({
   sort,
   onSortChange,
   spots,
+  mapMeta,
+  selectedQuickPreview,
   selectedSpotKey,
   selectedSessionId,
   onSelect,
@@ -62,6 +69,7 @@ export function DiscoveryPanel({
 }: Props) {
   const t = useTranslations("discovery");
   const m = useTranslations("map");
+  const sT = useTranslations("sessions");
   const [localSnap, setLocalSnap] = useState<SheetSnap>("peek");
   const snap = sheetSnap ?? localSnap;
   const setSnap = onSheetSnapChange ?? setLocalSnap;
@@ -71,7 +79,7 @@ export function DiscoveryPanel({
   const selected = all.find((s) => s.id === selectedSessionId) ?? null;
   const list = selectedSpot ? selectedSpot.sessions : all;
   const locationReady = originState.status === "ready";
-  const empty = locationReady && state.status === "ready" && result !== null && result.sessions.length === 0;
+  const empty = locationReady && state.status === "ready" && result !== null && all.length === 0;
 
   return (
     <BottomSheet
@@ -83,9 +91,9 @@ export function DiscoveryPanel({
         <>
           <div className="flex items-center gap-2">
             <h2 className="font-display text-2xl leading-none tracking-wide">{m("sheet")}</h2>
-            {locationReady && result && result.sessions.length > 0 && (
+            {locationReady && all.length > 0 && (
               <span className="border border-line bg-obsidian px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-bone">
-                {result.sessions.length}
+                {all.length}
               </span>
             )}
           </div>
@@ -148,7 +156,15 @@ export function DiscoveryPanel({
             </p>
           )}
 
-          {selected && <SessionPreview session={selected} onBack={onBack} geometry={venueGeometry} />}
+          {selected && (
+            <SessionPreview
+              session={selected}
+              meta={mapMeta?.get(selected.id) ?? null}
+              preview={selectedQuickPreview?.id === selected.id ? selectedQuickPreview : null}
+              onBack={onBack}
+              geometry={venueGeometry}
+            />
+          )}
 
           {!selected && list.length > 0 && (
             <>
@@ -164,30 +180,38 @@ export function DiscoveryPanel({
               <ul className="space-y-2.5">
                 {list.map((s) => {
                   const frozen = isFrozenSession(s);
-                  const compete = isCompeteCategory(s.category);
+                  const meta = mapMeta?.get(s.id) ?? null;
+                  const visual = getSessionVisualIdentity(meta?.sessionKind ?? null, s.category);
+                  const Icon = visual.Icon;
+                  const avail = deriveAvailabilityState({
+                    status: s.status,
+                    acceptsRequests: s.acceptsRequests,
+                    registrationClosed: meta?.registrationClosed ?? false,
+                  });
+                  const heading =
+                    meta?.sessionKind && sT.has(`kind.${meta.sessionKind}`)
+                      ? sT(`kind.${meta.sessionKind}`)
+                      : t(`category.${s.category}`);
                   return (
                     <li key={s.id}>
                       <button
                         type="button"
                         onClick={() => onSelect(s)}
-                        className={cn(
-                          "rm-card-press block min-h-11 w-full cursor-pointer border border-line border-l-4 bg-obsidian/70 p-3 text-left hover:border-ash hover:bg-obsidian/90",
-                          frozen
-                            ? "border-l-signal"
-                            : compete
-                              ? "border-l-signal"
-                              : "border-l-acid",
-                        )}
+                        className="rm-card-press block min-h-11 w-full cursor-pointer border border-line border-l-4 bg-obsidian/70 p-3 text-left hover:border-ash hover:bg-obsidian/90"
+                        style={{ borderLeftColor: visual.hex }}
                       >
                         <span className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-display text-xl leading-none tracking-[0.05em] text-bone">
-                            {t(`category.${s.category}`)}
+                          <span className="inline-flex items-center gap-1.5 font-display text-xl leading-none tracking-[0.05em] text-bone">
+                            <Icon size={15} style={{ color: visual.hex }} aria-hidden />
+                            <span>{heading}</span>
                           </span>
                           <span className="flex flex-wrap items-center gap-1">
                             {frozen ? (
                               <span className="border border-signal bg-signal/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-widest text-signal">
                                 {t("frozenBadge")}
                               </span>
+                            ) : meta?.registrationClosed ? (
+                              <SessionAvailabilityBadge state={avail} />
                             ) : (
                               <StatusPill>{t(`status.${s.status}`)}</StatusPill>
                             )}
@@ -216,31 +240,65 @@ export function DiscoveryPanel({
   );
 }
 
-function SessionPreview({ session: s, onBack, geometry }: { session: PublicSession; onBack: () => void; geometry?: VenueGeometryState }) {
+function SessionPreview({
+  session: s,
+  meta,
+  preview,
+  onBack,
+  geometry,
+}: {
+  session: PublicSession;
+  meta: SessionMapMeta | null;
+  preview: SessionQuickPreview | null;
+  onBack: () => void;
+  geometry?: VenueGeometryState;
+}) {
   const t = useTranslations("discovery");
   const frozen = isFrozenSession(s);
+  const sessionKind = preview?.sessionKind ?? meta?.sessionKind ?? null;
+  const registrationClosed = preview?.registrationClosed ?? meta?.registrationClosed ?? false;
+  const acceptsRequests = preview ? preview.acceptsRequests : s.acceptsRequests && !registrationClosed;
+  const avail = deriveAvailabilityState({
+    status: preview?.status ?? s.status,
+    acceptsRequests,
+    registrationClosed,
+  });
+
   return (
     <article aria-label={t("previewLabel")} className="space-y-2">
       <button type="button" className="font-mono text-xs uppercase tracking-widest text-signal" onClick={onBack}>
         {t("back")}
       </button>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-display text-3xl">{t(`category.${s.category}`)}</h3>
+        <CategoryChips
+          category={s.category}
+          sessionKind={sessionKind}
+          paymentStatus={preview?.paymentStatus ?? meta?.paymentStatus ?? null}
+        />
         {frozen ? (
           <span className="border border-signal px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-widest text-signal">
             {t("frozenBadge")}
           </span>
         ) : (
-          <StatusPill>{t(`status.${s.status}`)}</StatusPill>
+          <SessionAvailabilityBadge state={avail} />
         )}
         {s.venueId && <VerificationBadge label={t("venueVerified")} />}
       </div>
+      <h3 className="font-display text-3xl leading-tight">
+        {preview?.title ?? t(`category.${s.category}`)}
+      </h3>
       <div>
         <DataRow k={t("rowDistance")} v={formatDiscoveryDistance(s.distanceM)} />
+        {preview && (
+          <DataRow k={t("rowOrganizer")} v={preview.organizerName} />
+        )}
         <DataRow k={t("rowVehicle")} v={s.vehicleKind ? t(`vehicle.${s.vehicleKind}`) : t("vehicleAny")} />
         <DataRow k={t("rowStart")} v={formatDateTime(s.startsAt)} />
         <DataRow k={t("rowEnd")} v={formatDateTime(s.endsAt)} />
-        <DataRow k={t("rowCapacity")} v={String(s.capacity)} />
+        <DataRow
+          k={t("rowCapacity")}
+          v={preview ? `${preview.slotsAvailable}/${preview.capacity}` : String(s.capacity)}
+        />
         <DataRow k={t("rowPlace")} v={s.venueName ?? t("approxArea")} />
       </div>
       {s.venueId && geometry?.status === "loading" && <p role="status" className="text-xs text-ash">{t("geometryLoading")}</p>}
@@ -263,11 +321,12 @@ function SessionPreview({ session: s, onBack, geometry }: { session: PublicSessi
         key={s.id}
         sessionId={s.id}
         sessionStatus={s.status}
-        acceptsRequests={s.acceptsRequests}
-        capacity={s.capacity}
+        acceptsRequests={acceptsRequests}
+        capacity={preview?.capacity ?? s.capacity}
         requiredVehicleKind={s.vehicleKind}
         enabled={backendConfigured}
       />
     </article>
   );
 }
+

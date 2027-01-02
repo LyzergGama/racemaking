@@ -125,6 +125,39 @@ describe("GlobalPlaceSearch component & usePlaceSearch hook", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("does not auto-fire search or open dropdown when mounted with restored initialQuery", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn<PlaceSearchFetcher>(async () => ({
+      ok: true,
+      data: { results: [TOKYO], provider: "maptiler", fallbackUsed: false, attribution: TOKYO.attribution },
+    }));
+
+    renderWithIntl(
+      <GlobalPlaceSearch
+        fetcher={fetcher}
+        debounceMs={150}
+        initialQuery="Tokyo"
+        onSelect={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByRole("combobox") as HTMLInputElement;
+    expect(input.value).toBe("Tokyo");
+
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    // Editing the input clears the skipped initial query and triggers search normally
+    fireEvent.change(input, { target: { value: "Tokyo Station" } });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("aborts obsolete in-flight requests and ignores stale out-of-order responses", async () => {
     const signals: AbortSignal[] = [];
     const resolvers: Array<(value: Awaited<ReturnType<PlaceSearchFetcher>>) => void> = [];
