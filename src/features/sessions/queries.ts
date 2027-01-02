@@ -19,6 +19,7 @@ export type SessionListItem = {
   category: SessionCategory;
   session_kind?: SessionKind;
   payment_status?: "coming_soon" | null;
+  registration_closed?: boolean;
   status: SessionStatus;
   starts_at: string;
   ends_at: string;
@@ -45,6 +46,7 @@ export type SessionRevampMeta = {
   track_route_mode: TrackRouteMode;
   custom_venue_route_id: string | null;
   payment_status: "coming_soon" | null;
+  registration_closed: boolean;
 };
 
 export type OrganizerSavedRouteOption = {
@@ -90,6 +92,7 @@ function toListItem(r: Row): SessionListItem | null {
     category: r.category,
     session_kind: sessionKind,
     payment_status: r.payment_status === "coming_soon" ? "coming_soon" : null,
+    registration_closed: Boolean(r.registration_closed),
     status: r.status,
     starts_at: String(r.starts_at),
     ends_at: String(r.ends_at),
@@ -100,7 +103,7 @@ function toListItem(r: Row): SessionListItem | null {
 }
 
 const LIST_COLS =
-  "id, title, category, session_kind, payment_status, status, starts_at, ends_at, capacity, area_label, approved_venues(name, province)";
+  "id, title, category, session_kind, payment_status, registration_closed, status, starts_at, ends_at, capacity, area_label, approved_venues(name, province)";
 export const LIST_LIMIT = 200;
 
 async function me() {
@@ -224,6 +227,7 @@ export async function getSessionRevampMeta(
       custom_venue_route_id:
         typeof r.custom_venue_route_id === "string" ? r.custom_venue_route_id : null,
       payment_status: r.payment_status === "coming_soon" ? "coming_soon" : null,
+      registration_closed: Boolean(r.registration_closed),
     },
   };
 }

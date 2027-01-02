@@ -36,10 +36,11 @@ class Redirect extends Error { constructor(public to: string) { super(to); } }
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Redirect(to); } }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { cancelSession, completeSession, createSessionDraft, deleteDraft, publishSession, updateSession } from "./actions";
+import { cancelSession, completeSession, createSession, createSessionDraft, deleteDraft, publishSession, updateSession } from "./actions";
 
 const ID = "5b1c3c52-0a41-4c3e-9d52-1c1c1c1c1c1c";
 const TRACK = "7a1c3c52-0a41-4c3e-9d52-2c2c2c2c2c2c";
+const ROUTE_ID = "8b1c3c52-0a41-4c3e-9d52-3c3c3c3c3c3c";
 const fd = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const future = () => { const d = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10); return { startDate: d, startTime: "08:00", endDate: d, endTime: "11:00", tz: "WIB" }; };
 const ride = () => ({ category: "meet_up", title: "Ride", description: "", requirements: "", capacity: "20", vehicleKind: "", areaLabel: "Bandung", destinationLabel: "", lat: "-6.9", lng: "107.6", residential: "on", ...future() });
@@ -83,6 +84,41 @@ describe("createSessionDraft", () => {
     user = null;
     await expect(createSessionDraft(empty, fd(ride()))).rejects.toMatchObject({ to: "/login" });
     expect(writes()).toHaveLength(0);
+  });
+});
+
+describe("createSession (Phase 9 Publish-by-Default)", () => {
+  it("publishes and opens registration by default and redirects straight to the Organizer Dashboard", async () => {
+    await expect(createSession(empty, fd({ ...ride(), intent: "publish" }))).rejects.toMatchObject({ to: "/sessions/s1" });
+    const rpcs = calls.filter((c) => c.op === "rpc");
+    expect(rpcs).toEqual([
+      { op: "rpc", table: "transition_session", args: { p_id: "s1", p_to: "published" } },
+      { op: "rpc", table: "set_session_registration_open", args: { p_session_id: "s1", p_open: true } },
+    ]);
+    // Never auto-approves any join requests
+    expect(rpcs.some((r) => r.table === "approve_join_request")).toBe(false);
+  });
+
+  it("saves as draft only when intent=draft is explicitly selected", async () => {
+    await expect(createSession(empty, fd({ ...ride(), intent: "draft" }))).rejects.toMatchObject({ to: "/sessions/s1" });
+    expect(calls.some((c) => c.op === "rpc")).toBe(false);
+  });
+
+  it("blocks publishing Group Ride without a route and links route when provided", async () => {
+    expect(await createSession(empty, fd({ ...ride(), sessionKind: "group_ride", category: "convoy", intent: "publish" }))).toEqual({
+      error: "sessions.err.routeRequiredToPublish",
+      field: "initialRouteId",
+    });
+    expect(writes()).toHaveLength(0);
+
+    await expect(
+      createSession(empty, fd({ ...ride(), sessionKind: "group_ride", category: "convoy", intent: "publish", initialRouteId: ROUTE_ID })),
+    ).rejects.toMatchObject({ to: "/sessions/s1" });
+    expect(calls.filter((c) => c.op === "rpc").map((c) => c.table)).toEqual([
+      "link_route_to_session",
+      "transition_session",
+      "set_session_registration_open",
+    ]);
   });
 });
 

@@ -4,13 +4,13 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimiter } from "@/lib/rate-limit";
 import { mapDbError } from "./errors";
-import { canCancel, canComplete, canPublish, editScope, isCategory, isSessionKind, isStatus, type SessionStatus } from "./lifecycle";
+import { canCancel, canComplete, canPublish, editScope, isCategory, isSessionKind, isStatus, routePolicy, routePolicyForKind, type SessionStatus } from "./lifecycle";
 import { idSchema, parseCreateInput, parseEditInput } from "./schema";
 
 /**
- * Server actions for M4. The supplied backend has no TypeScript session actions, so these are the thin layer over what the
- * database actually grants: column-limited INSERT/UPDATE, DELETE of own drafts (RLS), and the transition_session RPC. Every rule
- * is enforced again by the M1 triggers; nothing here uses a service-role key.
+ * Server actions for M4 & Phase 9. Thin layer over what the database grants: column-limited INSERT/UPDATE,
+ * DELETE of own drafts (RLS), transition_session, link_route_to_session, and set_session_registration_open RPCs.
+ * Every rule is enforced again by the database triggers; nothing here uses a service-role key.
  */
 export type SessionFormState = { error?: string; field?: string; ok?: boolean };
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "");
@@ -31,7 +31,7 @@ function revalidate(id?: string) {
   }
 }
 
-/** Creates a DRAFT. Status, organizer and public location are never sent: the column grants and triggers own them. Never publishes. */
+/** Creates a DRAFT only. Status, organizer and public location are never sent: the column grants and triggers own them. Never publishes. */
 export async function createSessionDraft(_prev: SessionFormState, fd: FormData): Promise<SessionFormState> {
   const { supabase, user } = await requireUser();
   const p = parseCreateInput(raw(fd), Date.now());
@@ -39,7 +39,68 @@ export async function createSessionDraft(_prev: SessionFormState, fd: FormData):
   if (!(await rateLimiter.check("session_create", user.id)).allowed) return { error: "auth.rateLimited" };
   const { data, error } = await supabase.from("sessions").insert(p.data).select("id").single();
   if (error || !data) return { error: mapDbError(error) };
-  revalidate();
+  revalidate(data.id);
+  redirect(`/sessions/${data.id}`);
+}
+
+/**
+ * Phase 9 Publish-by-Default creation action:
+ * - intent = "publish" (default): inserts draft -> links optional/required saved route -> transitions draft -> published
+ *   -> opens registration (set_session_registration_open = true) -> redirects straight to the Organizer Dashboard (/sessions/[id]).
+ *   Publishing NEVER auto-accepts join requests; riders still submit pending requests approved atomically by the organizer.
+ * - intent = "draft": explicit secondary alternative that creates a draft only and redirects to /sessions/[id].
+ */
+export async function createSession(_prev: SessionFormState, fd: FormData): Promise<SessionFormState> {
+  const intent = str(fd, "intent") === "draft" ? "draft" : "publish";
+  if (intent === "draft") {
+    return createSessionDraft(_prev, fd);
+  }
+
+  const { supabase, user } = await requireUser();
+  const p = parseCreateInput(raw(fd), Date.now());
+  if (!p.ok) return { error: p.error, field: p.field };
+
+  const policy = p.data.session_kind
+    ? routePolicyForKind(p.data.session_kind)
+    : routePolicy(p.data.category);
+  const initialRouteId = str(fd, "initialRouteId").trim();
+  if (policy === "required" && initialRouteId === "") {
+    return { error: "sessions.err.routeRequiredToPublish", field: "initialRouteId" };
+  }
+  if (initialRouteId !== "" && !idSchema.safeParse(initialRouteId).success) {
+    return { error: "sessions.err.routeInvalid", field: "initialRouteId" };
+  }
+
+  if (!(await rateLimiter.check("session_create", user.id)).allowed) return { error: "auth.rateLimited" };
+
+  const { data, error } = await supabase.from("sessions").insert(p.data).select("id").single();
+  if (error || !data) return { error: mapDbError(error) };
+
+  const cleanupDraft = async () => {
+    await supabase.from("sessions").delete().eq("id", data.id).eq("organizer_id", user.id).eq("status", "draft");
+  };
+
+  if (initialRouteId !== "" && policy !== "prohibited") {
+    const { error: linkErr } = await supabase.rpc("link_route_to_session", {
+      p_session_id: data.id,
+      p_route_id: initialRouteId,
+    });
+    if (linkErr) {
+      await cleanupDraft();
+      return { error: mapDbError(linkErr), field: "initialRouteId" };
+    }
+  }
+
+  const { error: pubErr } = await supabase.rpc("transition_session", { p_id: data.id, p_to: "published" });
+  if (pubErr) {
+    await cleanupDraft();
+    return { error: mapDbError(pubErr) };
+  }
+
+  // Open registration so riders can request to join immediately (never auto-accepts requests).
+  await supabase.rpc("set_session_registration_open", { p_session_id: data.id, p_open: true });
+
+  revalidate(data.id);
   redirect(`/sessions/${data.id}`);
 }
 

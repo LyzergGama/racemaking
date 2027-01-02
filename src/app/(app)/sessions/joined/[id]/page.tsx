@@ -6,6 +6,7 @@ import { DataRow, EmptyState, StatusPill, TechLabel } from "@/components/ui";
 import { AutoRefresh } from "@/features/arrival/AutoRefresh";
 import { CheckInPanel } from "@/features/arrival/CheckInPanel";
 import { getMyCheckIn } from "@/features/arrival/queries";
+import { SessionChatPanel } from "@/features/chat/SessionChatPanel";
 import { SessionRosterPanel } from "@/features/live-session/SessionRosterPanel";
 import { LeaveButton, SwitchParticipantVehicleForm } from "@/features/participation/JoinControls";
 import { deriveRiderState } from "@/features/participation/model";
@@ -109,11 +110,14 @@ export default async function JoinedSessionPage({ params }: { params: Promise<{ 
         hasRoute={s.hasRoute} route={route} provider={provider} />
       {directionsLive && (
         <ExpiryGate endsAt={s.endsAt} serverNow={serverNow}>
-          <SessionRosterPanel
-            sessionId={s.id}
-            active={directionsLive}
-            plannedRouteCoords={route?.coordinates ?? null}
-          />
+          <div className="space-y-5">
+            <SessionRosterPanel
+              sessionId={s.id}
+              active={directionsLive}
+              plannedRouteCoords={route?.coordinates ?? null}
+            />
+            <SessionChatPanel sessionId={s.id} />
+          </div>
         </ExpiryGate>
       )}
       {directionsLive && (
