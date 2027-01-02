@@ -15,7 +15,9 @@ import {
   type MapStatus,
 } from "@/features/map/discovery/mapStatus";
 import { headingDeltaDeg, polylineBounds, splitRouteAtProgress } from "./geo";
+import { GpsMarkerAnimator, type InterpolatedMarkerFrame } from "./markerInterpolation";
 import type {
+  GpsSignalState,
   LivePosition,
   NavigationDestination,
   NavigationPhase,
@@ -28,6 +30,7 @@ export type CameraMode = "heading_up" | "north_up";
 type Props = {
   provider: MapProviderConfig;
   position: LivePosition | null;
+  gpsState?: GpsSignalState;
   destination: NavigationDestination | null;
   route: NavigationRoute | null;
   progress: NavigationProgress | null;
@@ -113,14 +116,30 @@ function setSource(map: MapLibreMap, id: string, data: GeoJSON.FeatureCollection
   src?.setData(data);
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function isSignalLostState(state: GpsSignalState): boolean {
+  return state === "lost" || state === "denied" || state === "unsupported" || state === "insecure";
+}
+
+function isGuidingPhase(phase: NavigationPhase): boolean {
+  return phase === "navigating" || phase === "rerouting";
+}
+
 /**
  * Dedicated client-only MapLibre canvas for standalone GPS navigation.
- * Supports 3D pitch, heading-up rotation, passed/remaining route highlighting, live GPS puck + heading cone,
+ * Supports 3D pitch, heading-up rotation, passed/remaining route highlighting,
+ * smooth requestAnimationFrame-interpolated live GPS puck + heading cone + accuracy halo
+ * (strictly visual and isolated from actual GPS/routing state),
  * and map-tap destination selection without touching the rotation-locked discovery MapCanvas.
  */
 export function NavigationMapCanvas({
   provider,
   position,
+  gpsState = "locked",
   destination,
   route,
   progress,
@@ -136,6 +155,8 @@ export function NavigationMapCanvas({
   const mapRef = useRef<MapLibreMap | null>(null);
   const loadedRef = useRef(false);
   const initialFramedRef = useRef(false);
+  const animatorRef = useRef<GpsMarkerAnimator | null>(null);
+  const prevMarkerPhaseRef = useRef<NavigationPhase>(phase);
   const [mapReadySeq, setMapReadySeq] = useState(0);
   const t = useTranslations("map");
 
@@ -158,6 +179,9 @@ export function NavigationMapCanvas({
     let failed = false;
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     let degradedTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastAccuracyRender: { lng: number; lat: number; radiusM: number } | null = null;
+    let lastHeadingVisible = false;
+    let lastStalePaint: boolean | null = null;
 
     const report = (s: MapStatus) => {
       if (!dead) statusRef.current?.(s);
@@ -168,6 +192,72 @@ export function NavigationMapCanvas({
       clearTimeout(loadTimer);
       report("failed");
     };
+
+    const applyVisualFrame = (frame: InterpolatedMarkerFrame) => {
+      const m = mapRef.current;
+      if (!m || !loadedRef.current || dead) return;
+
+      setSource(m, SRC_PUCK, pointFeature([frame.lng, frame.lat]));
+
+      const accChanged =
+        !lastAccuracyRender ||
+        Math.abs(lastAccuracyRender.radiusM - frame.accuracyM) > 0.25 ||
+        haversineM([lastAccuracyRender.lng, lastAccuracyRender.lat], [frame.accuracyLng, frame.accuracyLat]) > 0.25;
+      if (accChanged) {
+        lastAccuracyRender = { lng: frame.accuracyLng, lat: frame.accuracyLat, radiusM: frame.accuracyM };
+        setSource(m, SRC_ACCURACY, makeCircleFeature(frame.accuracyLng, frame.accuracyLat, frame.accuracyM));
+      }
+
+      if (frame.stale || frame.headingDeg === null) {
+        if (lastHeadingVisible) {
+          lastHeadingVisible = false;
+          setSource(m, SRC_HEADING, EMPTY_FC);
+        }
+      } else {
+        lastHeadingVisible = true;
+        setSource(m, SRC_HEADING, makeHeadingConeFeature(frame.lng, frame.lat, frame.headingDeg));
+      }
+
+      if (lastStalePaint !== frame.stale) {
+        lastStalePaint = frame.stale;
+        try {
+          m.setPaintProperty("nav-gps-puck-dot", "circle-color", frame.stale ? MAP_COLORS.ash : MAP_COLORS.acid);
+          m.setPaintProperty("nav-gps-puck-dot", "circle-opacity", frame.stale ? 0.72 : 1);
+          m.setPaintProperty("nav-gps-accuracy-fill", "fill-opacity", frame.stale ? 0.07 : 0.14);
+        } catch {
+          // Ignore if style is tearing down
+        }
+      }
+    };
+
+    const clearVisualMarker = () => {
+      const m = mapRef.current;
+      lastAccuracyRender = null;
+      lastHeadingVisible = false;
+      lastStalePaint = null;
+      if (!m || !loadedRef.current || dead) return;
+      setSource(m, SRC_PUCK, EMPTY_FC);
+      setSource(m, SRC_ACCURACY, EMPTY_FC);
+      setSource(m, SRC_HEADING, EMPTY_FC);
+    };
+
+    const animator = new GpsMarkerAnimator({
+      onFrame: applyVisualFrame,
+      onClear: clearVisualMarker,
+    });
+    animatorRef.current = animator;
+
+    const handleVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        animator.pauseLoop();
+      } else {
+        animator.syncNow();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
 
     report("loading");
 
@@ -239,7 +329,7 @@ export function NavigationMapCanvas({
             type: "line",
             source: SRC_PASSED,
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#8b8b90", "line-width": 5, "line-opacity": 0.45 },
+            paint: { "line-color": MAP_COLORS.ash, "line-width": 5, "line-opacity": 0.45 },
           });
           map.addLayer({
             id: "nav-route-remaining-casing",
@@ -310,13 +400,20 @@ export function NavigationMapCanvas({
       loadedRef.current = false;
       mapRef.current = null;
       initialFramedRef.current = false;
+      animator.dispose();
+      if (animatorRef.current === animator) {
+        animatorRef.current = null;
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
       clearTimeout(loadTimer);
       clearTimeout(degradedTimer);
       map?.remove();
     };
   }, [provider]);
 
-  // Synchronize GeoJSON overlays
+  // Synchronize route & destination GeoJSON overlays (isolated from 60fps marker rAF loop)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
@@ -339,22 +436,51 @@ export function NavigationMapCanvas({
       setSource(map, SRC_REMAINING, EMPTY_FC);
     }
 
-    if (position) {
-      const displayCoord: [number, number] =
-        progress && !progress.offRoute && (phase === "navigating" || phase === "rerouting")
-          ? progress.snapped
-          : [position.lng, position.lat];
-      setSource(map, SRC_PUCK, pointFeature(displayCoord));
-      setSource(map, SRC_ACCURACY, makeCircleFeature(position.lng, position.lat, position.accuracyM));
-      setSource(map, SRC_HEADING, makeHeadingConeFeature(displayCoord[0], displayCoord[1], position.headingDeg));
-    } else {
-      setSource(map, SRC_PUCK, EMPTY_FC);
-      setSource(map, SRC_ACCURACY, EMPTY_FC);
-      setSource(map, SRC_HEADING, EMPTY_FC);
+    setSource(map, SRC_DEST, destination ? pointFeature([destination.lng, destination.lat]) : EMPTY_FC);
+  }, [mapReadySeq, destination, route, progress, phase]);
+
+  // Feed actual GPS fixes into the zero-re-render visual marker animator
+  useEffect(() => {
+    const animator = animatorRef.current;
+    const prevPhase = prevMarkerPhaseRef.current;
+    prevMarkerPhaseRef.current = phase;
+    if (!animator || !loadedRef.current) return;
+
+    if (!position || gpsState === "idle") {
+      animator.clear();
+      return;
     }
 
-    setSource(map, SRC_DEST, destination ? pointFeature([destination.lng, destination.lat]) : EMPTY_FC);
-  }, [mapReadySeq, position, destination, route, progress, phase]);
+    if (isSignalLostState(gpsState)) {
+      animator.freeze();
+      return;
+    }
+
+    const displayCoord: [number, number] =
+      progress && !progress.offRoute && isGuidingPhase(phase)
+        ? progress.snapped
+        : [position.lng, position.lat];
+
+    // Cancel any in-flight guidance glide immediately when navigation stops/cancels/arrives
+    const stoppedGuidance = isGuidingPhase(prevPhase) && !isGuidingPhase(phase);
+
+    animator.pushTarget(
+      {
+        lng: displayCoord[0],
+        lat: displayCoord[1],
+        accuracyLng: position.lng,
+        accuracyLat: position.lat,
+        accuracyM: position.accuracyM,
+        headingDeg: position.headingDeg,
+        fixMonoMs: position.monoMs,
+        fixTimestampMs: position.timestampMs,
+        speedMps: position.speedMps,
+      },
+      {
+        reducedMotion: prefersReducedMotion() || stoppedGuidance,
+      },
+    );
+  }, [mapReadySeq, position, progress, phase, gpsState]);
 
   const lastCameraRef = useRef<{
     coord: [number, number];
@@ -368,13 +494,14 @@ export function NavigationMapCanvas({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loadedRef.current) return;
+    const reduced = prefersReducedMotion();
 
     try {
       if (phase === "preview" && route) {
         lastCameraRef.current = null;
         map.fitBounds(polylineBounds(route.coordinates), {
           padding: { top: 96, bottom: 260, left: 36, right: 36 },
-          duration: 500,
+          duration: reduced ? 0 : 500,
           pitch: 0,
           bearing: 0,
         });
@@ -388,7 +515,7 @@ export function NavigationMapCanvas({
           zoom: 14.5,
           pitch: 0,
           bearing: 0,
-          duration: 500,
+          duration: reduced ? 0 : 500,
           padding: { top: 48, bottom: 220, left: 0, right: 0 },
         });
         return;
@@ -401,7 +528,7 @@ export function NavigationMapCanvas({
           zoom: 16.5,
           pitch: 0,
           bearing: 0,
-          duration: 600,
+          duration: reduced ? 0 : 600,
         });
         return;
       }
@@ -425,12 +552,19 @@ export function NavigationMapCanvas({
         }
         lastCameraRef.current = { coord: target, bearing, pitch, phase, fitTrigger };
 
+        const markerDur = animatorRef.current?.getLastDurationMs() ?? 0;
+        const cameraDuration = reduced
+          ? 0
+          : markerDur > 0
+            ? Math.max(450, Math.min(950, markerDur))
+            : 450;
+
         map.easeTo({
           center: target,
           zoom: 16.5,
           bearing,
           pitch,
-          duration: 450,
+          duration: cameraDuration,
           padding: { top: 180, bottom: 160, left: 0, right: 0 },
         });
         return;
@@ -455,7 +589,7 @@ export function NavigationMapCanvas({
           zoom: Math.max(map.getZoom(), 14.5),
           bearing: 0,
           pitch: 0,
-          duration: 450,
+          duration: reduced ? 0 : 450,
         });
       }
     } catch {
