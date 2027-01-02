@@ -8,18 +8,23 @@ import {
   ArrowLeft,
   Bike,
   Car,
+  CheckCircle2,
   Compass,
   Flag,
+  Gauge,
+  History,
   List,
   LocateFixed,
   Loader2,
   MapPin,
   Navigation as NavIcon,
+  Radio,
   RefreshCw,
   Satellite,
   Search,
   Square,
   Sun,
+  Users,
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -27,9 +32,28 @@ import { useAppShellState } from "@/components/AppShellState";
 import { useSwipeDownDismiss } from "@/components/BottomSheet";
 import { cn } from "@/lib/cn";
 import { hasEnded } from "@/features/directions/access";
+import type { LiveSessionClient } from "@/features/live-session/client";
+import { ParticipantDetailCard, SessionRosterList } from "@/features/live-session/SessionRosterPanel";
+import type { LiveParticipantView } from "@/features/live-session/types";
+import { useLiveSession } from "@/features/live-session/useLiveSession";
 import type { PlaceSearchFetcher } from "@/features/search/client";
 import type { PlaceSearchErrorCode } from "@/features/search/types";
 import { usePlaceSearch } from "@/features/search/usePlaceSearch";
+import { saveDriveRecording } from "@/features/telemetry/client";
+import { DriveSummaryModal } from "@/features/telemetry/DriveSummaryModal";
+import { DriveTelemetryEngine } from "@/features/telemetry/engine";
+import {
+  detectImuSupport,
+  requestImuPermission,
+  startImuCollector,
+  type ImuCollectorHandle,
+} from "@/features/telemetry/sensors";
+import {
+  formatDriveDistance,
+  type DriveStatus,
+  type DriveTelemetrySummary,
+  type ImuPermissionState,
+} from "@/features/telemetry/types";
 import type { MapProviderConfig } from "@/lib/map/provider";
 import type { MapStatus } from "@/features/map/discovery/mapStatus";
 import { createNavigationApiClient, type NavigationApiClient } from "./client";
@@ -80,6 +104,8 @@ type Props = {
   apiClient?: NavigationApiClient;
   gpsStarter?: typeof startNavigationGps;
   wakeLockRequester?: typeof requestNavigationWakeLock;
+  liveSessionClient?: LiveSessionClient;
+  driveSaver?: typeof saveDriveRecording;
 };
 
 const MAX_CONSECUTIVE_AUTO_REROUTE_FAILURES = 4;
@@ -118,9 +144,13 @@ export function NavigationScreen({
   apiClient,
   gpsStarter = startNavigationGps,
   wakeLockRequester = requestNavigationWakeLock,
+  liveSessionClient,
+  driveSaver = saveDriveRecording,
 }: Props) {
   const t = useTranslations("navigation");
   const tMap = useTranslations("map");
+  const tLive = useTranslations("liveSession");
+  const tTel = useTranslations("telemetry");
   const searchInputId = useId();
   const searchListboxId = `${searchInputId}-listbox`;
   const shellStore = useAppShellState();
@@ -156,6 +186,33 @@ export function NavigationScreen({
   const [gpsState, setGpsState] = useState<GpsSignalState>(hasInitialSessionContext ? "idle" : "acquiring");
   const [position, setPosition] = useState<LivePosition | null>(null);
   const [gpsAttempt, setGpsAttempt] = useState(0);
+
+  // Live Session Tracking (opt-in real-time location sharing, Garage vehicle markers & route monitoring)
+  const liveSession = useLiveSession({
+    sessionId: activeSessionTarget?.sessionId ?? null,
+    enabled: Boolean(activeSessionTarget),
+    rawPosition: position,
+    plannedRouteCoords: activeSessionTarget?.plannedRouteCoords ?? route?.coordinates ?? null,
+    client: liveSessionClient,
+  });
+  const [rosterDrawerOpen, setRosterDrawerOpen] = useState(false);
+  const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{ lng: number; lat: number; seq: number } | null>(null);
+
+  // Drive Telemetry state (strictly separate from Phase 8 RACE timing; consumes ONLY raw validated GPS + optional IMU)
+  const [telemetryOptIn, setTelemetryOptIn] = useState(true);
+  const [telemetryRecording, setTelemetryRecording] = useState(false);
+  const [telemetryDistanceM, setTelemetryDistanceM] = useState(0);
+  const [imuState, setImuState] = useState<ImuPermissionState>(() =>
+    detectImuSupport() ? "idle" : "unsupported",
+  );
+  const [driveSummary, setDriveSummary] = useState<DriveTelemetrySummary | null>(null);
+  const [driveSaving, setDriveSaving] = useState(false);
+  const [savedDriveId, setSavedDriveId] = useState<string | null>(null);
+  const [driveSaveError, setDriveSaveError] = useState<string | null>(null);
+  const telemetryEngineRef = useRef<DriveTelemetryEngine>(new DriveTelemetryEngine());
+  const telemetryRecordingRef = useRef(false);
+  const imuCollectorRef = useRef<ImuCollectorHandle | null>(null);
 
   // Shared global place search hook backed by NavigationApiClient (MapTiler primary -> Photon fallback)
   const navSearchFetcher = useMemo<PlaceSearchFetcher>(
@@ -246,6 +303,7 @@ export function NavigationScreen({
     routeErrorRef.current = routeError;
     reroutePausedRef.current = reroutePaused;
     isOfflineRef.current = isOffline;
+    telemetryRecordingRef.current = telemetryRecording;
   });
 
   const releaseWakeLock = useCallback(async () => {
@@ -279,11 +337,13 @@ export function NavigationScreen({
     }
   }, [wakeLockRequester]);
 
-  // Ensure wake lock, timers, and in-flight requests clean up on unmount
+  // Ensure wake lock, IMU collector, timers, and in-flight requests clean up on unmount
   useEffect(() => {
     return () => {
       routeAbortRef.current?.abort();
       rerouteAbortRef.current?.abort();
+      imuCollectorRef.current?.stop();
+      imuCollectorRef.current = null;
       const handle = wakeLockRef.current;
       wakeLockRef.current = null;
       if (handle) void handle.release();
@@ -479,6 +539,13 @@ export function NavigationScreen({
         setGpsState(quality);
         setResumedFromBgNotice(false);
 
+        // Feed ONLY actual raw validated GPS fixes into Drive Telemetry (never interpolated marker positions)
+        if (telemetryRecordingRef.current) {
+          if (telemetryEngineRef.current.pushGpsFix(pos)) {
+            setTelemetryDistanceM(telemetryEngineRef.current.getLiveSnapshot(Date.now()).distanceM);
+          }
+        }
+
         // If user already chose a destination while waiting for initial GPS lock, compute route immediately
         if (
           phaseRef.current === "preview" &&
@@ -551,8 +618,15 @@ export function NavigationScreen({
       },
       onVisibilityChange(hidden) {
         tabHiddenRef.current = hidden;
-        if (!hidden) {
+        if (hidden) {
+          if (telemetryRecordingRef.current) {
+            telemetryEngineRef.current.markPaused(Date.now(), "tab_backgrounded");
+          }
+        } else {
           lastFixReceivedAtRef.current = Date.now();
+          if (telemetryRecordingRef.current) {
+            telemetryEngineRef.current.markResumed(Date.now());
+          }
           if (phaseRef.current === "navigating" || phaseRef.current === "rerouting") {
             setResumedFromBgNotice(true);
             void acquireWakeLock();
@@ -592,6 +666,14 @@ export function NavigationScreen({
       rerouteAbortRef.current?.abort();
       rerouteInFlightRef.current = false;
       trackerRef.current = null;
+      imuCollectorRef.current?.stop();
+      imuCollectorRef.current = null;
+      if (telemetryRecordingRef.current) {
+        telemetryRecordingRef.current = false;
+        setTelemetryRecording(false);
+      }
+      setRosterDrawerOpen(false);
+      setSelectedParticipantId(null);
       setRouteLoading(false);
       routeLoadingRef.current = false;
       setDestination(null);
@@ -682,6 +764,79 @@ export function NavigationScreen({
     }
   };
 
+  const stopImuCollection = useCallback(() => {
+    imuCollectorRef.current?.stop();
+    imuCollectorRef.current = null;
+  }, []);
+
+  const persistDriveSummary = useCallback(
+    async (summary: DriveTelemetrySummary) => {
+      setDriveSaving(true);
+      setDriveSaveError(null);
+      const res = await driveSaver(summary);
+      setDriveSaving(false);
+      if (res.ok) {
+        setSavedDriveId(res.driveId);
+        return;
+      }
+      setDriveSaveError(
+        res.code === "unauthenticated"
+          ? "err.unauthenticated"
+          : res.code === "limit"
+            ? "err.limit"
+            : "err.saveFailed",
+      );
+    },
+    [driveSaver],
+  );
+
+  const finalizeDriveTelemetry = useCallback(
+    (status: DriveStatus, autoSave: boolean, interruptionReason?: string | null) => {
+      stopImuCollection();
+      if (!telemetryRecordingRef.current) return null;
+      telemetryRecordingRef.current = false;
+      setTelemetryRecording(false);
+      const title =
+        activeSessionTarget?.sessionTitle ??
+        destinationRef.current?.label ??
+        tTel("defaultDriveTitle");
+      const summary = telemetryEngineRef.current.finish(Date.now(), {
+        title,
+        status,
+        sessionId: activeSessionTarget?.sessionId ?? null,
+        interruptionReason: interruptionReason ?? null,
+      });
+      setDriveSummary(summary);
+      setSavedDriveId(null);
+      setDriveSaveError(null);
+      if (autoSave) {
+        void persistDriveSummary(summary);
+      }
+      return summary;
+    },
+    [activeSessionTarget, persistDriveSummary, stopImuCollection, tTel],
+  );
+
+  const handleRequestImuPermission = async () => {
+    const nextState = await requestImuPermission();
+    setImuState(nextState);
+    telemetryEngineRef.current.setImuStatus(nextState !== "unsupported", nextState === "granted");
+  };
+
+  const handleToggleLiveSharing = async () => {
+    if (!activeSessionTarget) return;
+    if (!liveSession.sharingEnabled) {
+      if (!gpsEnabled) {
+        setGpsEnabled(true);
+        setGpsState("acquiring");
+        setGpsAttempt((n) => n + 1);
+      }
+      await liveSession.setSharingEnabled(true);
+    } else {
+      await liveSession.setSharingEnabled(false);
+    }
+  };
+
   const handleStartNavigation = () => {
     if (!route || !destination) return;
     const tracker = new NavigationTracker(route);
@@ -691,6 +846,33 @@ export function NavigationScreen({
     onRouteRecoveryCountRef.current = 0;
     setReroutePaused(false);
     setResumedFromBgNotice(false);
+
+    // Start Drive Telemetry recording strictly upon explicit user Start Drive action
+    if (telemetryOptIn) {
+      const supported = detectImuSupport();
+      const granted = imuState === "granted";
+      telemetryEngineRef.current.start(Date.now(), {
+        imuSupported: supported,
+        imuPermissionGranted: granted,
+      });
+      telemetryRecordingRef.current = true;
+      setTelemetryRecording(true);
+      setTelemetryDistanceM(0);
+      setDriveSummary(null);
+      setSavedDriveId(null);
+      setDriveSaveError(null);
+      if (positionRef.current) {
+        telemetryEngineRef.current.pushGpsFix(positionRef.current);
+      }
+      stopImuCollection();
+      if (supported && granted) {
+        imuCollectorRef.current = startImuCollector({
+          onSample(sample) {
+            telemetryEngineRef.current.pushImuSample(sample);
+          },
+        });
+      }
+    }
 
     const pos = positionRef.current;
     if (pos) {
@@ -723,8 +905,36 @@ export function NavigationScreen({
     void acquireWakeLock();
   };
 
-  /** Stop active turn-by-turn guidance and return to route preview (destination preserved). */
+  /** Explicit user-triggered Finish action when approaching or at destination (NEVER automatic). */
+  const handleFinishDrive = () => {
+    rerouteReqSeqRef.current += 1;
+    rerouteAbortRef.current?.abort();
+    rerouteInFlightRef.current = false;
+    trackerRef.current = null;
+    setRerouteError(null);
+    setReroutePaused(false);
+    setStepsDrawerOpen(false);
+    setPhase("arrived");
+    phaseRef.current = "arrived";
+    void releaseWakeLock();
+    if (telemetryRecordingRef.current) {
+      finalizeDriveTelemetry("finished", true);
+    }
+  };
+
+  /** Stop active turn-by-turn guidance early and return to route preview (offers saving interrupted drive telemetry when travel occurred). */
   const handleStopGuidance = () => {
+    if (telemetryRecordingRef.current) {
+      const traveledM = telemetryEngineRef.current.getLiveSnapshot(Date.now()).distanceM;
+      if (traveledM >= 50) {
+        finalizeDriveTelemetry("interrupted", false, "stopped_early_by_user");
+      } else {
+        stopImuCollection();
+        telemetryRecordingRef.current = false;
+        setTelemetryRecording(false);
+        telemetryEngineRef.current.reset();
+      }
+    }
     rerouteReqSeqRef.current += 1;
     rerouteAbortRef.current?.abort();
     rerouteInFlightRef.current = false;
@@ -744,6 +954,15 @@ export function NavigationScreen({
 
   /** Cancel navigation completely and clear route & destination back to idle. */
   const handleCancelNavigation = () => {
+    stopImuCollection();
+    if (telemetryRecordingRef.current) {
+      telemetryRecordingRef.current = false;
+      setTelemetryRecording(false);
+      telemetryEngineRef.current.reset();
+    }
+    if (liveSession.sharingEnabled) {
+      void liveSession.setSharingEnabled(false);
+    }
     search.clear();
     routeReqSeqRef.current += 1;
     rerouteReqSeqRef.current += 1;
@@ -767,6 +986,8 @@ export function NavigationScreen({
     setReroutePaused(false);
     setResumedFromBgNotice(false);
     setStepsDrawerOpen(false);
+    setRosterDrawerOpen(false);
+    setSelectedParticipantId(null);
     setPhase("idle");
     phaseRef.current = "idle";
     setFollowing(true);
@@ -817,6 +1038,9 @@ export function NavigationScreen({
   const headingDisplay = headingDeg !== null ? `${String(Math.round(headingDeg)).padStart(3, "0")}°` : "---";
 
   const isGuiding = phase === "navigating" || phase === "rerouting";
+  const isApproachingDestination = Boolean(isGuiding && progress && progress.remainingDistanceM <= 150);
+  const selectedParticipant: LiveParticipantView | null =
+    liveSession.members.find((m) => m.userId === selectedParticipantId) ?? null;
 
   const gpsBadge = (() => {
     switch (gpsState) {
@@ -894,6 +1118,9 @@ export function NavigationScreen({
             cameraMode={cameraMode}
             following={following}
             fitTrigger={fitTrigger}
+            remoteParticipants={liveSession.sharingMembers}
+            onSelectParticipant={(member) => setSelectedParticipantId(member.userId)}
+            focusPoint={focusPoint}
             onUserDrag={() => setFollowing(false)}
             onMapClickDestination={handleMapClickDestination}
             onStatus={setMapStatus}
@@ -953,6 +1180,13 @@ export function NavigationScreen({
                 <span className="font-display text-xl tracking-wider text-bone">{t("headerTitle")}</span>
               </div>
               <div className="flex items-center gap-2">
+                <Link
+                  href="/drives"
+                  className="inline-flex min-h-7 items-center gap-1 border border-line bg-obsidian px-2 font-mono text-[10px] uppercase tracking-wider text-acid hover:border-acid"
+                >
+                  <History size={11} aria-hidden />
+                  <span>{tTel("history.shortLink")}</span>
+                </Link>
                 {!gpsEnabled && (
                   <button
                     type="button"
@@ -1363,8 +1597,13 @@ export function NavigationScreen({
         </section>
       )}
 
-      {/* FLOATING RIGHT COCKPIT INSTRUMENTATION (COMPASS, GPS PILL, RE-CENTER, STEPS DRAWER) */}
-      <div className="pointer-events-none absolute right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-end gap-2 md:right-4">
+      {/* FLOATING RIGHT COCKPIT INSTRUMENTATION (COMPASS, GPS PILL, LIVE SESSION, RE-CENTER, STEPS DRAWER) */}
+      <div
+        className={cn(
+          "pointer-events-none absolute right-3 z-20 flex flex-col items-end gap-2 md:right-4",
+          isGuiding ? "top-32 md:top-28" : "top-24 md:top-20",
+        )}
+      >
         {/* Interactive Compass / Camera Orientation Toggle */}
         <button
           type="button"
@@ -1428,6 +1667,40 @@ export function NavigationScreen({
           </button>
         )}
 
+        {/* Live Session Tracking opt-in sharing & roster controls (active authorized session only) */}
+        {activeSessionTarget && !liveSession.unauthorized && (
+          <>
+            <button
+              type="button"
+              onClick={() => void handleToggleLiveSharing()}
+              disabled={liveSession.sharingPending}
+              aria-pressed={liveSession.sharingEnabled}
+              data-testid="live-sharing-toggle"
+              className={cn(
+                "rm-press rm-hud-panel pointer-events-auto flex min-h-11 cursor-pointer items-center gap-1.5 px-3 font-mono text-[11px] uppercase tracking-wider",
+                liveSession.sharingEnabled
+                  ? "border-acid bg-acid text-obsidian font-semibold"
+                  : "text-bone hover:border-signal",
+              )}
+            >
+              <Radio size={14} aria-hidden />
+              <span>{liveSession.sharingEnabled ? tLive("sharingOnShort") : tLive("sharingOffShort")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRosterDrawerOpen((o) => !o)}
+              aria-expanded={rosterDrawerOpen}
+              data-testid="live-roster-toggle"
+              className="rm-press rm-hud-panel pointer-events-auto flex min-h-11 cursor-pointer items-center gap-1.5 px-3 font-mono text-[11px] uppercase tracking-wider text-bone hover:border-signal"
+            >
+              <Users size={14} aria-hidden />
+              <span>
+                {tLive("rosterButton", { n: liveSession.sharingMembers.length })}
+              </span>
+            </button>
+          </>
+        )}
+
         {/* Re-center button whenever user panned away */}
         {!following && position && (
           <button
@@ -1440,6 +1713,99 @@ export function NavigationScreen({
           </button>
         )}
       </div>
+
+      {/* LIVE SESSION ROUTE MONITORING ORGANIZER ALERTS */}
+      {activeSessionTarget && liveSession.recentAlerts.length > 0 && (
+        <div
+          role="alert"
+          className="pointer-events-none absolute inset-x-3 top-24 z-30 mx-auto max-w-xl space-y-1.5 md:top-28"
+        >
+          {liveSession.recentAlerts.slice(0, 2).map((alert, idx) => (
+            <div
+              key={`${alert.participantUserId}-${alert.kind}-${alert.detectedAtMs}`}
+              className="pointer-events-auto flex items-center justify-between gap-2 border border-signal bg-obsidian/95 px-3 py-2 text-xs text-signal shadow-xl"
+            >
+              <span className="flex items-center gap-2">
+                <AlertTriangle size={14} aria-hidden />
+                <span>
+                  {alert.kind === "off_route"
+                    ? tLive("alert.offRoute", {
+                        name: alert.participantName,
+                        dist: formatNavDistance(alert.distanceM),
+                      })
+                    : tLive("alert.behind", {
+                        name: alert.participantName,
+                        dist: formatNavDistance(alert.distanceM),
+                      })}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => liveSession.dismissAlert(idx)}
+                aria-label={tLive("dismissAlert")}
+                className="text-ash hover:text-bone"
+              >
+                <X size={14} aria-hidden />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* LIVE SESSION ROSTER DRAWER */}
+      {activeSessionTarget && rosterDrawerOpen && (
+        <aside
+          aria-label={tLive("rosterSectionTitle")}
+          className="rm-sheet-enter absolute inset-x-3 bottom-40 top-24 z-30 mx-auto flex max-w-xl flex-col border border-line bg-obsidian/98 shadow-2xl backdrop-blur-md"
+        >
+          <div className="flex items-center justify-between border-b border-line bg-graphite px-4 py-2.5">
+            <span className="font-display text-xl tracking-wide text-bone">{tLive("rosterSectionTitle")}</span>
+            <button
+              type="button"
+              onClick={() => setRosterDrawerOpen(false)}
+              aria-label={tLive("closeDetail")}
+              className="rm-press flex min-h-9 min-w-9 cursor-pointer items-center justify-center border border-line bg-obsidian text-bone hover:border-signal"
+            >
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3">
+            <SessionRosterList
+              members={liveSession.members}
+              loading={liveSession.loading}
+              failed={liveSession.failed}
+              realtimeConnected={liveSession.realtimeConnected}
+              selectedUserId={selectedParticipantId}
+              onSelect={(member) => {
+                setSelectedParticipantId(member.userId);
+                setRosterDrawerOpen(false);
+              }}
+              onRefresh={() => void liveSession.refreshRoster()}
+            />
+          </div>
+        </aside>
+      )}
+
+      {/* TAPPED PARTICIPANT DETAIL CARD */}
+      {activeSessionTarget && selectedParticipant && (
+        <div className="pointer-events-none absolute inset-x-3 bottom-44 z-30 mx-auto max-w-xl">
+          <div className="pointer-events-auto">
+            <ParticipantDetailCard
+              member={selectedParticipant}
+              onClose={() => setSelectedParticipantId(null)}
+              onFocusMap={(member) => {
+                if (!member.liveLocation) return;
+                setFollowing(false);
+                setFocusPoint({
+                  lng: member.liveLocation.lng,
+                  lat: member.liveLocation.lat,
+                  seq: Date.now(),
+                });
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* FLOATING LEFT DIGITAL SPEEDOMETER DURING ACTIVE GUIDANCE */}
       {isGuiding && (
@@ -1744,6 +2110,34 @@ export function NavigationScreen({
                     </div>
                   </div>
 
+                  {/* Drive Telemetry opt-in & optional IMU sensor control */}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-line bg-obsidian/80 px-3 py-2 text-xs">
+                    <label className="inline-flex cursor-pointer items-center gap-2 font-mono text-xs text-bone">
+                      <input
+                        type="checkbox"
+                        checked={telemetryOptIn}
+                        onChange={(e) => setTelemetryOptIn(e.target.checked)}
+                        className="h-4 w-4 accent-acid"
+                      />
+                      <Gauge size={13} className="text-acid" aria-hidden />
+                      <span>{tTel("recordToggle")}</span>
+                    </label>
+                    {telemetryOptIn && imuState === "idle" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestImuPermission()}
+                        className="border border-line bg-graphite px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-bone hover:border-acid"
+                      >
+                        {tTel("enableImuAction")}
+                      </button>
+                    )}
+                    {telemetryOptIn && imuState !== "idle" && (
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-ash">
+                        {tTel(`imuState.${imuState}`)}
+                      </span>
+                    )}
+                  </div>
+
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -1774,7 +2168,7 @@ export function NavigationScreen({
         </section>
       )}
 
-      {/* BOTTOM DOCK: ACTIVE GUIDANCE TELEMETRY + STOP / CANCEL CONTROLS */}
+      {/* BOTTOM DOCK: ACTIVE GUIDANCE TELEMETRY + STOP / FINISH / CANCEL CONTROLS */}
       {isGuiding && progress && route && (
         <section
           aria-label={t("telemetryDockLabel")}
@@ -1803,7 +2197,7 @@ export function NavigationScreen({
             </div>
 
             <div className="flex items-center justify-between gap-2 px-3 py-2">
-              <div className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-ash">
+              <div className="flex min-w-0 items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-ash">
                 <Sun size={12} className={wakeLockState === "active" ? "text-acid" : "text-ash"} aria-hidden />
                 <span className="truncate">
                   {wakeLockState === "active"
@@ -1812,17 +2206,38 @@ export function NavigationScreen({
                       ? t("wakeLock.unsupported")
                       : t("wakeLock.inactive")}
                 </span>
+                {telemetryRecording && (
+                  <span
+                    data-testid="nav-telemetry-recording-badge"
+                    className="inline-flex shrink-0 items-center gap-1 border border-acid/60 bg-acid/10 px-1.5 py-0.5 text-[9px] text-acid"
+                  >
+                    <Gauge size={10} aria-hidden />
+                    <span>{tTel("recShort", { dist: formatDriveDistance(telemetryDistanceM) })}</span>
+                  </span>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleStopGuidance}
-                  className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-line bg-obsidian px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
-                >
-                  <Square size={12} aria-hidden />
-                  <span>{t("stopAction")}</span>
-                </button>
+                {isApproachingDestination ? (
+                  <button
+                    type="button"
+                    onClick={handleFinishDrive}
+                    data-testid="nav-finish-drive"
+                    className="rm-press rm-chamfer-sm inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-acid bg-acid px-4 font-display text-lg tracking-[0.08em] text-obsidian hover:bg-acid/90 hover:rm-glow-acid"
+                  >
+                    <CheckCircle2 size={15} aria-hidden />
+                    <span>{tTel("finishAction")}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleStopGuidance}
+                    className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-line bg-obsidian px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
+                  >
+                    <Square size={12} aria-hidden />
+                    <span>{t("stopAction")}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleCancelNavigation}
@@ -1837,7 +2252,7 @@ export function NavigationScreen({
         </section>
       )}
 
-      {/* BOTTOM DOCK: ARRIVAL CONFIRMATION */}
+      {/* BOTTOM DOCK: ARRIVAL CONFIRMATION (Finish is ALWAYS explicitly user-triggered, never automatic) */}
       {phase === "arrived" && destination && (
         <section
           aria-label={t("arrivedTitle")}
@@ -1855,17 +2270,54 @@ export function NavigationScreen({
                 <p className="mt-1 truncate text-sm text-bone">{destination.label}</p>
               </div>
             </div>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={handleCancelNavigation}
-                className="rm-press rm-chamfer-sm min-h-11 cursor-pointer border border-acid bg-acid px-6 font-display text-xl tracking-[0.08em] text-obsidian hover:bg-acid/90 hover:rm-glow-acid"
-              >
-                {t("doneAction")}
-              </button>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              {telemetryRecording ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleFinishDrive}
+                    data-testid="nav-finish-drive"
+                    className="rm-press rm-chamfer-sm inline-flex min-h-11 cursor-pointer items-center gap-2 border border-acid bg-acid px-5 font-display text-xl tracking-[0.08em] text-obsidian hover:bg-acid/90 hover:rm-glow-acid"
+                  >
+                    <CheckCircle2 size={18} aria-hidden />
+                    <span>{tTel("finishAndSaveAction")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCancelNavigation}
+                    className="rm-press min-h-11 cursor-pointer border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-ash hover:text-bone"
+                  >
+                    {t("doneAction")}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCancelNavigation}
+                  className="rm-press rm-chamfer-sm min-h-11 cursor-pointer border border-acid bg-acid px-6 font-display text-xl tracking-[0.08em] text-obsidian hover:bg-acid/90 hover:rm-glow-acid"
+                >
+                  {t("doneAction")}
+                </button>
+              )}
             </div>
           </div>
         </section>
+      )}
+
+      {/* DRIVE TELEMETRY FINAL SUMMARY MODAL */}
+      {driveSummary && (
+        <DriveSummaryModal
+          summary={driveSummary}
+          saving={driveSaving}
+          savedDriveId={savedDriveId}
+          saveError={driveSaveError}
+          onSave={() => void persistDriveSummary(driveSummary)}
+          onClose={() => {
+            setDriveSummary(null);
+            setSavedDriveId(null);
+            setDriveSaveError(null);
+          }}
+        />
       )}
     </div>
   );

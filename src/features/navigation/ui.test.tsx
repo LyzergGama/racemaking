@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../messages/id.json";
+import type { LiveSessionClient } from "@/features/live-session/client";
 import type { NavApiResult, NavigationApiClient } from "./client";
 import type { NavigationGpsCallbacks, NavigationGpsHandle, NavigationWakeLockHandle } from "./gps";
 import { NavigationScreen } from "./NavigationScreen";
@@ -715,4 +716,206 @@ describe("NavigationScreen UI integration & acceptance regression suite", () => 
       vi.useRealTimers();
     }
   });
+
+  it("Live Session: keeps location sharing OFF by default, opens roster, displays vehicle details, and toggles opt-in sharing", async () => {
+    const user = userEvent.setup();
+    let gpsCb: NavigationGpsCallbacks | null = null;
+    const gpsStarter = (cb: NavigationGpsCallbacks): NavigationGpsHandle => {
+      gpsCb = cb;
+      return { stop: vi.fn() };
+    };
+    const apiClient: NavigationApiClient = {
+      searchDestinations: vi.fn(async () => ({ ok: true as const, data: [] })),
+      calculateRoute: vi.fn(async () => ({ ok: true as const, data: ROUTE_A })),
+    };
+
+    const upsertLiveLocation = vi.fn(async () => ({ ok: true }));
+    const stopLiveLocation = vi.fn(async () => undefined);
+    const liveSessionClient: LiveSessionClient = {
+      getSessionRoster: vi.fn(async () => ({
+        failed: false,
+        roster: {
+          session_id: "11111111-1111-4111-8111-111111111111",
+          status: "in_progress",
+          session_kind: "group_ride",
+          ends_at: "2099-01-01T00:00:00Z",
+          server_now: new Date().toISOString(),
+          is_organizer: false,
+          organizer: {
+            user_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            role: "organizer" as const,
+            username: "org_sentul",
+            alias: "Org Sentul",
+            is_me: false,
+            vehicle_snapshot: null,
+            is_sharing: false,
+            live_location: null,
+          },
+          participants: [
+            {
+              participant_id: "44444444-4444-4444-8444-444444444444",
+              user_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              role: "participant" as const,
+              username: "budi_r",
+              alias: "Budi Rider",
+              is_me: false,
+              arrival_verified: false,
+              vehicle_id: "33333333-3333-4333-8333-333333333333",
+              vehicle_snapshot: {
+                id: "33333333-3333-4333-8333-333333333333",
+                kind: "motorcycle" as const,
+                make: "Kawasaki",
+                model: "ZX-25R",
+                year: 2024,
+                label: "2024 Kawasaki ZX-25R",
+                cover_photo_path: null,
+              },
+              is_sharing: true,
+              live_location: {
+                lat: -6.533,
+                lng: 106.854,
+                accuracy_m: 7,
+                heading_deg: 45,
+                speed_mps: 14,
+                route_progress_m: 620,
+                off_route_distance_m: 2,
+                is_off_route: false,
+                is_behind: false,
+                is_stationary: false,
+                fix_recorded_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              },
+            },
+          ],
+        },
+      })),
+      upsertLiveLocation,
+      stopLiveLocation,
+      reportRouteAlert: vi.fn(async () => ({ sent: false })),
+      signVehiclePhotos: vi.fn(async () => new Map()),
+      subscribeLiveLocations: vi.fn(() => () => undefined),
+    };
+
+    wrap(
+      <NavigationScreen
+        provider={null}
+        initialSessionTarget={{
+          sessionId: "11111111-1111-4111-8111-111111111111",
+          role: "participant",
+          sessionTitle: "Morning Ride Sentul",
+          backHref: "/sessions/joined/11111111-1111-4111-8111-111111111111",
+          endsAt: "2099-01-01T00:00:00Z",
+          serverNow: Date.parse("2026-12-30T10:00:00Z"),
+          source: "meeting_point",
+          destination: {
+            label: "Sirkuit Sentul",
+            lat: -6.53,
+            lng: 106.855,
+            source: "session_meeting_point",
+          },
+          plannedRouteCoords: ROUTE_A.coordinates,
+        }}
+        apiClient={apiClient}
+        gpsStarter={gpsStarter}
+        liveSessionClient={liveSessionClient}
+      />,
+    );
+
+    const shareToggle = await screen.findByTestId("live-sharing-toggle");
+    expect(shareToggle.getAttribute("aria-pressed")).toBe("false");
+    expect(upsertLiveLocation).not.toHaveBeenCalled();
+
+    // Open roster and tap teammate to view Garage vehicle snapshot details
+    await user.click(screen.getByTestId("live-roster-toggle"));
+    const teammateBtn = await screen.findByRole("button", { name: /Budi Rider/i });
+    await user.click(teammateBtn);
+    expect(await screen.findByText(/Kawasaki ZX-25R/i)).toBeTruthy();
+
+    // Explicitly opt-in to sharing: stale fix (>20s old) must NOT publish, fresh fix publishes
+    await user.click(shareToggle);
+    expect(shareToggle.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(gpsCb).not.toBeNull());
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.851, -6.535, 2000), "locked");
+    });
+    expect(upsertLiveLocation).not.toHaveBeenCalled();
+
+    act(() => {
+      gpsCb!.onPosition({ ...makeFix(106.851, -6.535, 3000), timestampMs: Date.now() }, "locked");
+    });
+    await waitFor(() => expect(upsertLiveLocation).toHaveBeenCalledTimes(1));
+
+    // Opt-out immediately stops sharing
+    await user.click(shareToggle);
+    await waitFor(() => expect(stopLiveLocation).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111"));
+  });
+
+  it("Drive Telemetry: replaces Stop with Finish when approaching destination, never auto-saves on arrival, and persists on explicit Finish", async () => {
+    const user = userEvent.setup();
+    let gpsCb: NavigationGpsCallbacks | null = null;
+    const gpsStarter = (cb: NavigationGpsCallbacks): NavigationGpsHandle => {
+      gpsCb = cb;
+      return { stop: vi.fn() };
+    };
+    const apiClient: NavigationApiClient = {
+      searchDestinations: vi.fn(async () => ({ ok: true as const, data: [DEST] })),
+      calculateRoute: vi.fn(async () => ({ ok: true as const, data: ROUTE_A })),
+    };
+    const driveSaver = vi.fn(async () => ({
+      ok: true as const,
+      driveId: "99999999-9999-4999-8999-999999999999",
+    }));
+
+    wrap(
+      <NavigationScreen
+        provider={null}
+        apiClient={apiClient}
+        gpsStarter={gpsStarter}
+        driveSaver={driveSaver}
+      />,
+    );
+
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.85, -6.535, 1000, 0, 90), "locked");
+    });
+
+    await user.type(screen.getByRole("textbox", { name: /Cari tujuan/i }), "Sentul");
+    await user.click(screen.getByRole("button", { name: /^CARI$/i }));
+    await user.click(await screen.findByRole("button", { name: /Sirkuit Internasional Sentul/i }));
+
+    await waitFor(() => expect(screen.getByTestId("preview-distance")).toBeTruthy());
+
+    // Start explicit navigation drive (telemetry opt-in checkbox is enabled by default)
+    await user.click(screen.getByRole("button", { name: /MULAI NAVIGASI/i }));
+    expect(screen.getByTestId("nav-telemetry-recording-badge")).toBeTruthy();
+    expect(screen.queryByTestId("nav-finish-drive")).toBeNull();
+    expect(screen.getByRole("button", { name: /Hentikan/i })).toBeTruthy();
+
+    // Advance raw GPS along route: mid-route (>150m away) still shows Stop
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.8525, -6.535, 20_000, 15, 90), "locked");
+    });
+    expect(screen.queryByTestId("nav-finish-drive")).toBeNull();
+
+    // Approach within ~110m of destination (-6.531, 106.855): Finish replaces Stop
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.855, -6.531, 45_000, 12, 0), "locked");
+    });
+    const finishBtn = await screen.findByTestId("nav-finish-drive");
+    expect(finishBtn).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Hentikan/i })).toBeNull();
+
+    // Even when arriving directly at destination, Finish is NEVER automatic
+    act(() => {
+      gpsCb!.onPosition(makeFix(106.855, -6.53, 55_000, 2, 0), "locked");
+    });
+    expect(driveSaver).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("drive-summary-modal")).toBeNull();
+
+    // Explicit user-triggered Finish calculates, displays modal, and saves summary
+    await user.click(screen.getByTestId("nav-finish-drive"));
+    expect(await screen.findByTestId("drive-summary-modal")).toBeTruthy();
+    await waitFor(() => expect(driveSaver).toHaveBeenCalledTimes(1));
+  });
 });
+

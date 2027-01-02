@@ -216,7 +216,10 @@
       "liveHint": "Sesi dipublikasikan. Hanya judul, deskripsi, dan persyaratan yang bisa diubah.",
       "readOnly": "Sesi ini sudah berakhir. Tidak bisa diubah atau dihapus.",
       "notFound": "Sesi tidak ditemukan",
-      "notFoundHint": "Sesi ini tidak ada, atau bukan milikmu."
+      "notFoundHint": "Sesi ini tidak ada, atau bukan milikmu.",
+      "checkpoints": "Titik singgah Touring (Checkpoints)",
+      "dragConfig": "Konfigurasi Drag Race",
+      "trackRouteMode": "Mode lintasan Track Day"
     },
     "act": {
       "publish": "Publikasikan",
@@ -278,7 +281,11 @@
       "routeNotAllowed": "Kategori sesi ini tidak bisa memiliki rute.",
       "routeLinked": "Rute ini sudah terhubung ke sesi lain. Lepas dulu.",
       "routeStatus": "Status sesi saat ini tidak mengizinkan perubahan rute.",
-      "routeTaken": "Sesi ini sudah memiliki rute."
+      "routeTaken": "Sesi ini sudah memiliki rute.",
+      "touringCheckpoints": "Touring memerlukan 1–20 titik singgah dengan nama dan koordinat valid di Indonesia.",
+      "customVenueRoute": "Rute khusus Track Day harus sepenuhnya berada di dalam batas venue yang disetujui.",
+      "customVenueRouteRequired": "Pilih rute tersimpan yang berada di dalam batas venue.",
+      "dragConfig": "Konfigurasi jarak dan mode timing Drag Race tidak valid."
     },
     "listTz": "Waktu di daftar ditampilkan dalam WIB.",
     "geometry": {
@@ -291,7 +298,44 @@
       "noteTrack": "Layout dan garis start/finis digambar persis seperti yang tersimpan dan telah divalidasi di dalam batas venue. Ini informasi, bukan izin balap di jalan umum.",
       "noteBoundary": "Batas wilayah venue yang disetujui dan terverifikasi. Sesi RIDE tidak membutuhkan konfigurasi lintasan."
     },
-    "myRequests": "Permintaan gabung saya"
+    "myRequests": "Permintaan gabung saya",
+    "tabPremium": "Premium Global",
+    "kind": {
+      "meet_up": "Meet-up",
+      "group_ride": "Group Ride",
+      "community_event": "Acara Komunitas",
+      "touring": "Touring",
+      "premium_event": "Premium Event",
+      "track_day_solo": "Track Day SOLO",
+      "track_day_multiplayer": "Track Day MULTIPLAYER",
+      "drag_race_solo": "Drag Race SOLO",
+      "drag_race_multiplayer": "Drag Race MULTIPLAYER"
+    },
+    "kindHint": {
+      "meet_up": "Kumpul komunitas tanpa kewajiban rute tersimpan.",
+      "group_ride": "Konvoi / riding bersama. Wajib menghubungkan tepat satu rute tersimpan sebelum dipublikasikan.",
+      "community_event": "Acara komunitas otomotif. Rute bersifat opsional.",
+      "touring": "Perjalanan jarak jauh dengan multi-checkpoint. Wajib menghubungkan rute sebelum dipublikasikan.",
+      "premium_event": "Event skala besar yang dapat ditemukan secara global di luar radius 100 km. Rute opsional.",
+      "track_day_solo": "Sesi sirkuit individu di venue tertutup terverifikasi (kapasitas mulai 1). Mendukung layout sirkuit preset atau rute khusus dalam batas venue.",
+      "track_day_multiplayer": "Sesi track day multi-peserta di venue tertutup terverifikasi. Mendukung layout sirkuit preset atau rute khusus dalam batas venue.",
+      "drag_race_solo": "Uji drag individu di lintasan drag terverifikasi dengan konfigurasi jarak dan timing.",
+      "drag_race_multiplayer": "Drag race multi-peserta di lintasan drag terverifikasi dengan konfigurasi jarak dan timing."
+    },
+    "premium": {
+      "heading": "Event Premium Global",
+      "globalHint": "Event Premium dapat ditemukan di seluruh wilayah Indonesia melampaui batas radius 100 km.",
+      "refresh": "Muat ulang",
+      "paymentComingSoonShort": "PEMBAYARAN SEGERA HADIR",
+      "paymentComingSoonTitle": "Pembayaran segera hadir (dinonaktifkan)",
+      "paymentComingSoonBody": "Fitur pembayaran tiket Premium Event belum diaktifkan. Pendaftaran saat ini mengikuti persetujuan organizer tanpa transaksi.",
+      "paymentDisabledNotice": "Pembayaran untuk Premium Event saat ini dinonaktifkan (segera hadir). Tidak ada tagihan yang diproses.",
+      "loadFailed": "Event Premium tidak dapat dimuat sekarang.",
+      "empty": "Belum ada Event Premium aktif",
+      "emptyHint": "Event Premium yang dipublikasikan akan tampil di sini tanpa batas radius 100 km.",
+      "details": "Lihat detail & gabung",
+      "hideDetails": "Tutup detail"
+    }
   },
   "chats": {
     "title": "Obrolan",
@@ -315,7 +359,8 @@
       "organizer_verified": "PENYELENGGARA TERVERIFIKASI"
     },
     "garage": "Garasi",
-    "routes": "Rute"
+    "routes": "Rute",
+    "drives": "Riwayat Drive"
   },
   "create": {
     "title": "Buat sesi",
@@ -376,7 +421,40 @@
     "fRideVenue": "Venue (opsional)",
     "noRideVenue": "Tanpa venue: pilih titik di peta",
     "rideVenueHint": "Venue terverifikasi dipakai sebagai lokasi publik. Tidak perlu titik di peta dan tidak ada izin kompetisi yang dibutuhkan.",
-    "rideVenueNote": "Sesi RIDE di venue memakai titik publik venue. Titik pertemuan pribadi tidak disimpan."
+    "rideVenueNote": "Sesi RIDE di venue memakai titik publik venue. Titik pertemuan pribadi tidak disimpan.",
+    "capacitySoloHint": "Sesi SOLO mendukung kapasitas mulai dari 1 peserta.",
+    "touring": {
+      "title": "Titik singgah Touring (Checkpoints)",
+      "hint": "Tambahkan minimal satu titik singgah/istirahat di Indonesia. Koordinat presisi hanya dibagikan ke peserta aktif.",
+      "searchLabel": "Cari tempat titik singgah",
+      "searchPlaceholder": "Cari rest area, SPBU, atau checkpoint…",
+      "namePlaceholder": "Nama titik singgah (maks. 80 karakter)",
+      "notePlaceholder": "Catatan opsional (mis. isi BBM / briefing)",
+      "addAction": "Tambah checkpoint",
+      "removeAction": "Hapus checkpoint"
+    },
+    "trackDay": {
+      "routeModeLabel": "Mode lintasan",
+      "routeModeHint": "Pilih layout sirkuit resmi atau rute tersimpan milikmu yang sepenuhnya berada di dalam batas venue.",
+      "presetCircuit": "Layout sirkuit preset",
+      "customVenueRoute": "Rute khusus dalam batas venue",
+      "customRouteSelectLabel": "Pilih rute tersimpan",
+      "customRouteBoundaryHint": "Server memverifikasi secara ketat bahwa seluruh geometri rute berada di dalam batas venue tertutup yang disetujui.",
+      "chooseSavedRoute": "— pilih rute tersimpan —"
+    },
+    "drag": {
+      "distanceLabel": "Jarak lintasan",
+      "timingModeLabel": "Mode start & timing",
+      "treeModeLabel": "Mode lampu start",
+      "mode": {
+        "standing_start": "Standing start",
+        "rolling_start": "Rolling start"
+      },
+      "tree": {
+        "pro": "Pro Tree",
+        "sportsman": "Sportsman Tree"
+      }
+    }
   },
   "system": {
     "notFound": "Halaman tidak ditemukan",
@@ -533,7 +611,10 @@
       "brakes": "Rem",
       "wheels_tires": "Velg & ban",
       "body_aero": "Bodi & aero"
-    }
+    },
+    "defaultBadge": "UTAMA",
+    "setDefault": "Jadikan kendaraan utama",
+    "settingDefault": "Menyimpan…"
   },
   "routes": {
     "title": "Rute",
@@ -1077,7 +1158,10 @@
       "notActive": "Peserta ini sudah tidak aktif.",
       "rejected": "Tindakan ini ditolak oleh aturan sesi.",
       "checkInOpen": "Check-in sudah dibuka, jadi daftar peserta sudah ditutup.",
-      "beforeDeadline": "Peserta yang belum tiba baru bisa dikeluarkan setelah batas waktu kedatangan lewat."
+      "beforeDeadline": "Peserta yang belum tiba baru bisa dikeluarkan setelah batas waktu kedatangan lewat.",
+      "garageEmpty": "Daftarkan minimal satu kendaraan di Garasi sebelum meminta gabung.",
+      "vehicleNotFound": "Kendaraan yang dipilih tidak ditemukan di Garasimu.",
+      "vehicleKindMismatch": "Jenis kendaraan tidak sesuai dengan syarat sesi ini."
     },
     "rider": {
       "title": "Gabung sesi",
@@ -1123,7 +1207,12 @@
         "withdrawn": "Kamu menarik permintaan ini. Kamu bisa meminta lagi selama sesi dibuka.",
         "left": "Kamu keluar dari sesi ini. Kamu bisa meminta lagi selama sesi dibuka.",
         "closed": "Permintaan ditutup karena sesi sudah dimulai atau berakhir."
-      }
+      },
+      "vehicleSelectLabel": "Kendaraan dari Garasi",
+      "garageRequiredTitle": "Kendaraan di Garasi diperlukan",
+      "garageRequiredHint": "Setiap peserta wajib memilih kendaraan terdaftar dari Garasi sebelum meminta gabung ke sesi.",
+      "noMatchingVehicle": "Kamu belum memiliki kendaraan jenis {kind} di Garasi untuk sesi ini.",
+      "registerVehicleCta": "Daftarkan kendaraan di Garasi"
     },
     "requests": {
       "title": "Permintaan gabung saya",
@@ -1155,7 +1244,12 @@
       "noAccess": "Detail privat tidak tersedia",
       "noAccessHint": "Titik temu dan rute hanya terlihat oleh peserta aktif pada sesi yang masih dibuka atau berlangsung.",
       "toRequests": "Lihat permintaan saya",
-      "leaveHint": "Tidak bisa hadir? Lepaskan kursimu agar orang lain bisa bergabung."
+      "leaveHint": "Tidak bisa hadir? Lepaskan kursimu agar orang lain bisa bergabung.",
+      "myVehicleTitle": "Kendaraan saya untuk sesi ini",
+      "currentVehicle": "Kendaraan terpilih: {label}",
+      "switchVehicleLabel": "Ganti kendaraan dari Garasi",
+      "saveVehicle": "Simpan kendaraan",
+      "vehicleUpdated": "Kendaraan sesi berhasil diperbarui."
     },
     "organizer": {
       "title": "Peserta & permintaan",
@@ -1288,7 +1382,9 @@
       "markRead": "Tandai sudah dibaca",
       "new": "Baru",
       "extended": "Batas waktu kedatangan diperpanjang sampai {time}.",
-      "removed": "Organizer mengeluarkanmu dari sesi ini."
+      "removed": "Organizer mengeluarkanmu dari sesi ini.",
+      "participantOffRoute": "{name} terdeteksi keluar rute sekitar {dist}.",
+      "participantBehind": "{name} tertinggal sekitar {dist} di belakang rombongan."
     },
     "err": {
       "signIn": "Masuk dulu.",
@@ -1623,6 +1719,146 @@
       "network": "Koneksi jaringan terganggu. Periksa sinyal data lalu coba lagi.",
       "invalid": "Kata kunci pencarian minimal 2 karakter.",
       "unavailable": "Pencarian tempat sementara tidak dapat dijangkau. Coba lagi."
+    }
+  },
+  "liveSession": {
+    "rosterSectionTitle": "Peserta & Pelacakan Langsung",
+    "rosterPrivacyNote": "Hanya peserta aktif & organizer sesi berlangsung yang dapat melihat lokasi langsung. Tidak ada riwayat lokasi yang disimpan.",
+    "rosterCount": "{total} anggota · {sharing} membagikan lokasi",
+    "realtimeLive": "REALTIME AKTIF",
+    "realtimeSyncing": "MENYINKRONKAN",
+    "openLiveMap": "Peta Langsung",
+    "refreshRoster": "Segarkan daftar peserta",
+    "rosterLoadFailed": "Daftar peserta sesi tidak dapat dimuat.",
+    "rosterEmpty": "Belum ada peserta aktif di sesi ini.",
+    "sharingOnShort": "LIVE ON",
+    "sharingOffShort": "BAGIKAN LOKASI",
+    "rosterButton": "PESERTA ({n})",
+    "youBadge": "Kamu",
+    "role": {
+      "organizer": "Organizer",
+      "participant": "Peserta"
+    },
+    "status": {
+      "sharing": "AKTIF",
+      "off_route": "KELUAR RUTE",
+      "behind": "TERTINGGAL",
+      "stopped": "BERHENTI",
+      "gps_weak": "GPS LEMAH",
+      "stale": "SINYAL HILANG",
+      "disconnected": "TERPUTUS",
+      "not_sharing": "TIDAK BERBAGI"
+    },
+    "participantDetailTitle": "Detail peserta {name}",
+    "noVehicleSelected": "Kendaraan belum dipilih",
+    "closeDetail": "Tutup detail",
+    "metricHeading": "Arah",
+    "metricSpeed": "Kecepatan",
+    "metricProgress": "Progres rute",
+    "metricDeviation": "Status / Akurasi",
+    "offRouteMeters": "Keluar {dist}",
+    "behindMeters": "Tertinggal {dist}",
+    "focusOnMap": "Lihat di Peta",
+    "dismissAlert": "Tutup peringatan",
+    "alert": {
+      "offRoute": "{name} keluar dari rute rencana ({dist}).",
+      "behind": "{name} tertinggal di belakang rombongan ({dist})."
+    },
+    "err": {
+      "unauthorized": "Sesi berakhir atau akses keanggotaan dicabut; berbagi lokasi dihentikan.",
+      "publishFailed": "Gagal mengirim pembaruan lokasi sementara."
+    }
+  },
+  "telemetry": {
+    "badgeDriveTelemetry": "TELEMETRI BERKENDARA",
+    "defaultDriveTitle": "Perjalanan Navigasi",
+    "recordToggle": "Rekam telemetri berkendara (foreground)",
+    "enableImuAction": "Aktifkan sensor kemiringan (IMU)",
+    "imuState": {
+      "idle": "IMU opsional",
+      "granted": "IMU aktif",
+      "denied": "IMU ditolak (GPS saja)",
+      "unsupported": "IMU tidak didukung"
+    },
+    "recShort": "REC · {dist}",
+    "finishAction": "FINISH",
+    "finishAndSaveAction": "FINISH & SIMPAN",
+    "summaryModalTitle": "Ringkasan Telemetri Berkendara",
+    "closeSummary": "Tutup",
+    "saveToHistory": "Simpan ke Riwayat Drive",
+    "saving": "Menyimpan…",
+    "savedSuccess": "Ringkasan perjalanan tersimpan secara privat di Riwayat Drive.",
+    "openSavedDrive": "Buka Detail Perjalanan",
+    "safetyDisclaimer": "Pengujian akselerasi, kecepatan puncak, dan sudut kemiringan hanya untuk lingkungan terkendali atau lintasan tertutup. Patuhi batas kecepatan dan keselamatan di jalan umum.",
+    "privacyOwnerOnly": "Data telemetri dan jejak rute ini bersifat privat dan hanya dapat diakses oleh akunmu sendiri.",
+    "estimateBadge": "ESTIMASI",
+    "estimateSublabel": "Estimasi — bukan instrumen kalibrasi",
+    "mapUnavailable": "Konfigurasi peta belum tersedia untuk menampilkan jejak rute.",
+    "status": {
+      "finished": "SELESAI",
+      "interrupted": "TERHENTI SEBAGIAN"
+    },
+    "leanMethod": {
+      "gps_imu_fused": "Fusi GPS + IMU",
+      "gps_kinematic_estimate": "Estimasi kinematik GPS",
+      "unavailable": "Data tidak memadai"
+    },
+    "section": {
+      "overview": "Ringkasan Perjalanan",
+      "splits": "Akselerasi & Segmen Tercepat",
+      "lean": "Sudut Kemiringan (Estimasi)",
+      "routeMap": "Visualisasi Rute",
+      "quality": "Kualitas Data & Sensor"
+    },
+    "metric": {
+      "distance": "Jarak",
+      "duration": "Durasi aktif",
+      "avgSpeed": "Kecepatan rata-rata",
+      "topSpeed": "Kecepatan puncak",
+      "zeroToHundred": "0–100 km/j",
+      "best100m": "100 m",
+      "best200m": "200 m",
+      "best400m": "400 m",
+      "best1000m": "1000 m",
+      "leanLeft": "Miring Kiri",
+      "leanRight": "Miring Kanan"
+    },
+    "quality": {
+      "samples": "Sampel GPS",
+      "samplesValue": "{valid} valid dari {total} ({rejected} ditolak)",
+      "imu": "Sensor gerak (IMU)",
+      "imuUnsupported": "Tidak didukung browser/perangkat",
+      "imuGranted": "Aktif (izin diberikan)",
+      "imuDenied": "Tidak aktif / izin ditolak",
+      "paused": "Jeda latar belakang"
+    },
+    "qualityNote": {
+      "imu_unsupported": "Perangkat tidak mendukung sensor IMU; kemiringan hanya diestimasi dari kinematik GPS.",
+      "imu_permission_denied_or_skipped": "Sensor IMU tidak diaktifkan; sudut kemiringan menggunakan estimasi GPS saja.",
+      "lean_gps_kinematic_estimate_only": "Sudut kemiringan dihitung dari estimasi kinematik GPS (tanpa sensor IMU).",
+      "lean_insufficient_cornering_data": "Tidak ada data tikungan yang cukup stabil untuk mengestimasi sudut kemiringan.",
+      "imu_inconsistent_readings_rejected": "Sebagian pembacaan IMU yang tidak konsisten ditolak agar tidak menghasilkan estimasi palsu.",
+      "low_accuracy_or_spike_gps_rejected": "Sebagian sampel GPS berakurasi rendah atau lonjakan tidak wajar ditolak.",
+      "foreground_interruption_occurred": "Terjadi jeda saat aplikasi ke latar belakang; perekaman latar belakang tidak diklaim."
+    },
+    "err": {
+      "unauthenticated": "Masuk ke akunmu terlebih dahulu untuk menyimpan Riwayat Drive.",
+      "limit": "Batas penyimpanan 500 Riwayat Drive tercapai. Hapus riwayat lama terlebih dahulu.",
+      "saveFailed": "Ringkasan perjalanan gagal disimpan. Coba lagi."
+    },
+    "history": {
+      "link": "Riwayat Drive",
+      "shortLink": "DRIVE",
+      "title": "Riwayat Drive",
+      "intro": "Catatan telemetri berkendara pribadimu dari navigasi RaceMAKING (terpisah dari sistem timing RACE sirkuit).",
+      "startNewDrive": "Mulai Navigasi",
+      "empty": "Belum ada Riwayat Drive",
+      "emptyHint": "Mulai navigasi dengan perekaman telemetri aktif lalu tekan Selesai saat mencapai tujuan.",
+      "loadFailed": "Riwayat Drive tidak dapat dimuat sekarang.",
+      "notFound": "Riwayat Drive tidak ditemukan",
+      "notFoundHint": "Catatan ini tidak ada atau bukan milik akunmu.",
+      "back": "Kembali ke Riwayat Drive",
+      "delete": "Hapus Riwayat Drive"
     }
   }
 }

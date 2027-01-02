@@ -141,7 +141,7 @@ test.describe("Phase 8 RACE timing end-to-end flow", () => {
     expect(a11yLive.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
 
     // 2. Select garage vehicle & arm online
-    await page.locator("select").selectOption(VEHICLE_ID);
+    await page.getByLabel("Kendaraan garasi (opsional)").selectOption(VEHICLE_ID);
     await page.getByTestId("arm-timing-btn").click();
     await expect(page.getByTestId("timing-phase-badge")).toHaveText("SIAGA DI GARIS");
 

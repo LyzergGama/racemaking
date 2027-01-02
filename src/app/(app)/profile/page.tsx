@@ -29,7 +29,7 @@ export default async function ProfilePage() {
       <SectionHeader>{t("title")}</SectionHeader>
       <div className="stripe" aria-hidden />
       <PhotoSlot alt={a("profileCover")} className="h-40" />
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <Link
           href="/profile/garage"
           className="rm-press rm-hud-panel rm-hud-brackets flex min-h-12 items-center justify-between px-4 font-mono text-xs uppercase tracking-[0.16em] text-bone hover:border-signal hover:text-signal"
@@ -42,6 +42,13 @@ export default async function ProfilePage() {
           className="rm-press rm-hud-panel rm-hud-brackets flex min-h-12 items-center justify-between px-4 font-mono text-xs uppercase tracking-[0.16em] text-bone hover:border-acid hover:text-acid"
         >
           <span>{t("routes")}</span>
+          <span className="text-[10px] text-acid" aria-hidden>→</span>
+        </Link>
+        <Link
+          href="/drives"
+          className="rm-press rm-hud-panel rm-hud-brackets flex min-h-12 items-center justify-between px-4 font-mono text-xs uppercase tracking-[0.16em] text-bone hover:border-acid hover:text-acid"
+        >
+          <span>{t("drives")}</span>
           <span className="text-[10px] text-acid" aria-hidden>→</span>
         </Link>
       </div>
