@@ -4,6 +4,7 @@ import { EmptyState, SectionHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { listNotifications } from "@/features/arrival/queries";
 import { NearbySessionsTab } from "@/features/sessions/NearbySessionsTab";
+import { PremiumEventsTab } from "@/features/sessions/PremiumEventsTab";
 import { SessionCard } from "@/features/sessions/SessionCard";
 import { listMySessions, LIST_LIMIT } from "@/features/sessions/queries";
 import { FILTERS, filterOf, isFilter } from "@/features/sessions/lifecycle";
@@ -22,9 +23,10 @@ export default async function SessionsPage({
   const t = await getTranslations("sessions");
   const { status, tab } = await searchParams;
   const isNearby = tab === "nearby";
+  const isPremium = tab === "premium";
   const unread = (await listNotifications()).data?.filter((x) => !x.read_at).length ?? 0;
 
-  const myData = isNearby ? null : await listMySessions();
+  const myData = isNearby || isPremium ? null : await listMySessions();
   const active = isFilter(status) ? status : null;
   const sessions = myData?.sessions ?? [];
   const shown = active ? sessions.filter((s) => filterOf(s.status) === active) : sessions;
@@ -61,14 +63,23 @@ export default async function SessionsPage({
         >
           {(await getTranslations("timing.history"))("link")}
         </Link>
+        <Link
+          href="/drives"
+          className="rm-press inline-flex min-h-11 shrink-0 items-center font-mono text-xs uppercase tracking-widest text-acid underline hover:text-bone"
+        >
+          {(await getTranslations("telemetry.history"))("link")}
+        </Link>
       </div>
       <div className="stripe" aria-hidden />
 
       <nav aria-label={t("tabsLabel")} className="no-scrollbar flex gap-2 overflow-x-auto border-b border-line">
         <Link
           href="/sessions"
-          aria-current={!isNearby ? "page" : undefined}
-          className={cn(tabCls, !isNearby ? "border-signal text-bone" : "border-transparent text-ash hover:text-bone")}
+          aria-current={!isNearby && !isPremium ? "page" : undefined}
+          className={cn(
+            tabCls,
+            !isNearby && !isPremium ? "border-signal text-bone" : "border-transparent text-ash hover:text-bone",
+          )}
         >
           {t("tabMine")}
         </Link>
@@ -79,10 +90,19 @@ export default async function SessionsPage({
         >
           {t("tabNearby")}
         </Link>
+        <Link
+          href="/sessions?tab=premium"
+          aria-current={isPremium ? "page" : undefined}
+          className={cn(tabCls, isPremium ? "border-signal text-bone" : "border-transparent text-ash hover:text-bone")}
+        >
+          {t("tabPremium")}
+        </Link>
       </nav>
 
       {isNearby ? (
         <NearbySessionsTab />
+      ) : isPremium ? (
+        <PremiumEventsTab />
       ) : myData?.failed ? (
         <div role="alert" className="border border-signal bg-graphite p-6 text-center">
           <p className="font-display text-2xl">{t("error")}</p>

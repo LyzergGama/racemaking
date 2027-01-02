@@ -82,11 +82,27 @@ export const canOpenRegistration = (s: SessionStatus) => s === "published";
 
 // ------------------------------------------------------------------ organizer read model (RLS: the organizer sees the rows of their own sessions)
 export type Applicant = { id: string; username: string; alias: string | null; regionCode: string | null; verificationLevel: string | null };
-export type PendingRequest = { id: string; requesterId: string; createdAt: string; applicant: Applicant | null };
-export type ActiveParticipant = { id: string; userId: string; joinedAt: string; profile: Applicant | null };
+export type PendingRequest = {
+  id: string;
+  requesterId: string;
+  createdAt: string;
+  applicant: Applicant | null;
+  vehicleLabel?: string | null;
+};
+export type ActiveParticipant = {
+  id: string;
+  userId: string;
+  joinedAt: string;
+  profile: Applicant | null;
+  vehicleLabel?: string | null;
+};
 export type OrganizerParticipation = { pending: PendingRequest[]; active: ActiveParticipant[] };
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+const snapLabel = (v: unknown): string | null => {
+  const s = obj(v);
+  return s ? text(s.label) : null;
+};
 /** Public profile fields only (profiles_public). An applicant without a readable profile is still listed, without details. */
 export function parseApplicants(rows: unknown): Map<string, Applicant> {
   const out = new Map<string, Applicant>();
@@ -108,14 +124,28 @@ export function buildOrganizerParticipation(requestRows: unknown, participantRow
     const r = obj(raw);
     if (!r || !isUuid(r.id) || !isUuid(r.requester_id) || !isIso(r.created_at)) return null;
     if (r.status !== "pending") continue;
-    pending.push({ id: r.id, requesterId: r.requester_id, createdAt: r.created_at, applicant: profiles.get(r.requester_id) ?? null });
+    const vehicleLabel = snapLabel(r.vehicle_snapshot);
+    pending.push({
+      id: r.id,
+      requesterId: r.requester_id,
+      createdAt: r.created_at,
+      applicant: profiles.get(r.requester_id) ?? null,
+      ...(vehicleLabel ? { vehicleLabel } : {}),
+    });
   }
   const active: ActiveParticipant[] = [];
   for (const raw of participantRows) {
     const r = obj(raw);
     if (!r || !isUuid(r.id) || !isUuid(r.user_id) || !isIso(r.joined_at) || !isParticipantStatus(r.status)) return null;
     if (r.status !== "active") continue;
-    active.push({ id: r.id, userId: r.user_id, joinedAt: r.joined_at, profile: profiles.get(r.user_id) ?? null });
+    const vehicleLabel = snapLabel(r.vehicle_snapshot);
+    active.push({
+      id: r.id,
+      userId: r.user_id,
+      joinedAt: r.joined_at,
+      profile: profiles.get(r.user_id) ?? null,
+      ...(vehicleLabel ? { vehicleLabel } : {}),
+    });
   }
   pending.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   active.sort((a, b) => a.joinedAt.localeCompare(b.joinedAt) || a.id.localeCompare(b.id));

@@ -24,7 +24,7 @@ export function SessionCard({ s }: { s: SessionListItem }) {
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <CategoryChips category={s.category} />
+        <CategoryChips category={s.category} sessionKind={s.session_kind} paymentStatus={s.payment_status} />
         <SessionStatusBadge status={s.status} />
       </div>
       <h2 className="mt-2.5 break-words font-display text-3xl leading-none tracking-[0.05em] text-bone">

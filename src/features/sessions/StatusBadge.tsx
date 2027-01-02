@@ -1,6 +1,6 @@
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/cn";
-import { groupOf, type SessionCategory, type SessionStatus } from "./lifecycle";
+import { groupOf, type SessionCategory, type SessionKind, type SessionStatus } from "./lifecycle";
 
 const tone: Record<SessionStatus, string> = {
   draft: "border-line bg-obsidian/60 text-ash",
@@ -31,12 +31,24 @@ export function SessionStatusBadge({ status }: { status: SessionStatus }) {
   );
 }
 
-/** RIDE / COMPETE group, then the category. Color is never the only cue: the word is always printed. */
-export function CategoryChips({ category }: { category: SessionCategory }) {
+/** RIDE / RACE group, then the session kind / category. Color is never the only cue: the word is always printed. */
+export function CategoryChips({
+  category,
+  sessionKind,
+  paymentStatus,
+}: {
+  category: SessionCategory;
+  sessionKind?: SessionKind | null;
+  paymentStatus?: "coming_soon" | null;
+}) {
   const t = useTranslations();
   const g = groupOf(category);
+  const label =
+    sessionKind && t.has(`sessions.kind.${sessionKind}`)
+      ? t(`sessions.kind.${sessionKind}`)
+      : t(`discovery.category.${category}`);
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex flex-wrap items-center gap-2">
       <span
         className={cn(
           chip,
@@ -49,8 +61,13 @@ export function CategoryChips({ category }: { category: SessionCategory }) {
         {t(`sessions.group.${g}`)}
       </span>
       <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-ash">
-        {t(`discovery.category.${category}`)}
+        {label}
       </span>
+      {paymentStatus === "coming_soon" && (
+        <span className="inline-flex items-center border border-signal/70 bg-obsidian px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-widest text-signal">
+          {t("sessions.premium.paymentComingSoonShort")}
+        </span>
+      )}
     </span>
   );
 }

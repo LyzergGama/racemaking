@@ -160,3 +160,62 @@ describe("my requests list", () => {
     expect(document.body.textContent).not.toMatch(/-?\d+\.\d{4,}/);
   });
 });
+
+describe("Garage vehicle selection on join", () => {
+  const V1 = "11111111-1111-4111-8111-111111111111";
+  const V2 = "22222222-2222-4222-8222-222222222222";
+  const vehicles = [
+    { id: V1, kind: "motorcycle" as const, make: "Honda", model: "CBR250RR", year: 2023, photoPath: null, isDefault: false },
+    { id: V2, kind: "motorcycle" as const, make: "Yamaha", model: "R6", year: 2021, photoPath: "u/r6.jpg", isDefault: true },
+  ];
+
+  it("preselects the default Garage vehicle and allows switching to another registered vehicle before requesting", async () => {
+    const u = userEvent.setup();
+    wrap(
+      <JoinPanelView
+        sessionId={S}
+        sessionStatus="open"
+        capacity={10}
+        load={{ status: "ready", state: { kind: "none" }, isOrganizer: false, vehicles }}
+      />,
+    );
+    const select = screen.getByLabelText(/Kendaraan dari Garasi/i) as HTMLSelectElement;
+    expect(select.value).toBe(V2);
+
+    await u.selectOptions(select, V1);
+    await u.click(screen.getByRole("button", { name: "Minta gabung" }));
+    await waitFor(() => expect(actions.requestToJoin).toHaveBeenCalled());
+    const fd = vi.mocked(actions.requestToJoin).mock.calls[0][1];
+    expect(fd.get("sessionId")).toBe(S);
+    expect(fd.get("vehicleId")).toBe(V1);
+  });
+
+  it("blocks join and displays Garage registration CTA when user has an empty Garage", () => {
+    wrap(
+      <JoinPanelView
+        sessionId={S}
+        sessionStatus="open"
+        capacity={10}
+        load={{ status: "ready", state: { kind: "none" }, isOrganizer: false, vehicles: [] }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Minta gabung" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(/Garasi/i);
+    expect(screen.getByRole("link", { name: /Daftarkan kendaraan di Garasi/i }).getAttribute("href")).toBe("/profile/garage/new");
+  });
+
+  it("blocks join when user only has motorcycles but the session requires cars", () => {
+    wrap(
+      <JoinPanelView
+        sessionId={S}
+        sessionStatus="open"
+        capacity={10}
+        requiredVehicleKind="car"
+        load={{ status: "ready", state: { kind: "none" }, isOrganizer: false, vehicles }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Minta gabung" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(/Mobil/i);
+  });
+});
+

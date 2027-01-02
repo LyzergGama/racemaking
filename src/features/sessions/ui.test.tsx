@@ -69,12 +69,20 @@ describe("create form", () => {
     expect(screen.queryByLabelText(/Venue \(opsional\)/)).toBeNull();
     expect(screen.getByTestId("map-picker")).toBeTruthy();
   });
-  it("RIDE offers only RIDE categories", () => {
+  it("RIDE offers all five revamped RIDE kinds", () => {
     wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     const opts = within(screen.getByLabelText("Kategori")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
-    expect(opts).toEqual(["", "meet_up", "convoy", "community_event"]);
+    expect(opts).toEqual(["", "meet_up", "group_ride", "community_event", "touring", "premium_event"]);
   });
-  it("COMPETE removes the map and coordinates, and lists only the eligible venue/track pairs for the chosen category", async () => {
+  it("Touring shows multi-stop checkpoint controls and Premium Event shows payment coming-soon notice", async () => {
+    const u = userEvent.setup();
+    wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
+    await u.selectOptions(screen.getByLabelText("Kategori"), "touring");
+    expect(screen.getByText(/Titik singgah Touring/i)).toBeTruthy();
+    await u.selectOptions(screen.getByLabelText("Kategori"), "premium_event");
+    expect(screen.getByText(/Pembayaran segera hadir/i)).toBeTruthy();
+  });
+  it("COMPETE removes the map and coordinates, lists all four RACE kinds, and filters approved venues/tracks", async () => {
     const u = userEvent.setup();
     wrap(<SessionForm mode="create" provider={null} trackOptions={trackOptions} venuesFailed={false} />);
     await u.click(screen.getByRole("radio", { name: /COMPETE/ }));
@@ -82,19 +90,21 @@ describe("create form", () => {
     expect(screen.queryByLabelText(/Lintang/)).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
     const cats = within(screen.getByLabelText("Kategori")).getAllByRole("option").map((o) => (o as HTMLOptionElement).value);
-    expect(cats).toEqual(["", "track_session", "drag_event", "track_day"]);
+    expect(cats).toEqual(["", "track_day_solo", "track_day_multiplayer", "drag_race_solo", "drag_race_multiplayer"]);
     const venueNames = () => within(screen.getByLabelText(/Venue dan konfigurasi trek/)).getAllByRole("option").slice(1).map((o) => o.textContent);
     expect((screen.getByLabelText(/Venue dan konfigurasi trek/) as HTMLSelectElement).disabled).toBe(true); // no category yet
-    await u.selectOptions(screen.getByLabelText("Kategori"), "track_session");
-    expect(venueNames()).toEqual(["Sirkuit A · Jawa Barat · Full (2.50 km)"]);
-    await u.selectOptions(screen.getByLabelText("Kategori"), "track_day");
-    expect(venueNames()).toEqual(["Sirkuit B · Jawa Timur · Short (2.50 km)"]); // a venue without an approved track never appears
+    await u.selectOptions(screen.getByLabelText("Kategori"), "track_day_solo");
+    expect(venueNames()).toEqual(["Sirkuit B · Jawa Timur · Short (2.50 km)"]);
+    expect((screen.getByLabelText("Kapasitas peserta") as HTMLInputElement).value).toBe("1");
+    await u.selectOptions(screen.getByLabelText("Kategori"), "drag_race_multiplayer");
+    expect(venueNames()).toEqual(["Sirkuit A · Jawa Barat · Strip (2.50 km)"]);
+    expect(screen.getByLabelText(/Jarak lintasan/i)).toBeTruthy();
   });
   it("COMPETE says so when no venue permits the category", async () => {
     const u = userEvent.setup();
     wrap(<SessionForm mode="create" provider={null} trackOptions={[]} venuesFailed={false} />);
     await u.click(screen.getByRole("radio", { name: /COMPETE/ }));
-    await u.selectOptions(screen.getByLabelText("Kategori"), "drag_event");
+    await u.selectOptions(screen.getByLabelText("Kategori"), "drag_race_solo");
     expect(screen.getByText(/Belum ada venue dan konfigurasi trek yang disetujui/)).toBeTruthy();
   });
   it("previews the instant in all three zones and reads input in the chosen zone", async () => {

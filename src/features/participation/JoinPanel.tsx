@@ -5,11 +5,25 @@ import { DataRow, StatusPill, TechLabel } from "@/components/ui";
 import type { SessionStatus } from "@/features/sessions/lifecycle";
 import { LeaveButton, RequestJoinButton, WithdrawButton } from "./JoinControls";
 import { canRequestJoin, registrationPhase, type RiderState } from "./model";
-import { useMyJoinRequests, type JoinReadClient, type RiderLoad } from "./useMyJoinRequests";
+import { useMyJoinRequests, type JoinReadClient, type RiderGarageVehicle, type RiderLoad } from "./useMyJoinRequests";
 
 /** Presentational: everything a rider sees about joining one session. Capacity, status, and acceptsRequests come from the public projection; seats taken are never public. */
-export function JoinPanelView({ sessionId, sessionStatus, acceptsRequests = sessionStatus === "open", capacity, load, onChanged }: {
-  sessionId: string; sessionStatus: SessionStatus; acceptsRequests?: boolean; capacity: number; load: RiderLoad; onChanged?: () => void;
+export function JoinPanelView({
+  sessionId,
+  sessionStatus,
+  acceptsRequests = sessionStatus === "open",
+  capacity,
+  requiredVehicleKind = null,
+  load,
+  onChanged,
+}: {
+  sessionId: string;
+  sessionStatus: SessionStatus;
+  acceptsRequests?: boolean;
+  capacity: number;
+  requiredVehicleKind?: "car" | "motorcycle" | null;
+  load: RiderLoad;
+  onChanged?: () => void;
 }) {
   const t = useTranslations("participation.rider");
   const phase = registrationPhase(sessionStatus, acceptsRequests);
@@ -25,15 +39,37 @@ export function JoinPanelView({ sessionId, sessionStatus, acceptsRequests = sess
         <p className="text-sm text-ash">{t("own")} <Link href={`/sessions/${sessionId}`} className="text-signal underline">{t("ownLink")}</Link></p>
       )}
       {load.status === "ready" && !load.isOrganizer && (
-        <RiderActions sessionId={sessionId} sessionStatus={sessionStatus} acceptsRequests={acceptsRequests} state={load.state} onChanged={onChanged} />
+        <RiderActions
+          sessionId={sessionId}
+          sessionStatus={sessionStatus}
+          acceptsRequests={acceptsRequests}
+          state={load.state}
+          vehicles={load.vehicles}
+          requiredVehicleKind={requiredVehicleKind}
+          onChanged={onChanged}
+        />
       )}
       <p className="text-xs text-ash">{t("privateNote")}</p>
     </section>
   );
 }
 
-function RiderActions({ sessionId, sessionStatus, acceptsRequests, state, onChanged }: {
-  sessionId: string; sessionStatus: SessionStatus; acceptsRequests: boolean; state: RiderState; onChanged?: () => void;
+function RiderActions({
+  sessionId,
+  sessionStatus,
+  acceptsRequests,
+  state,
+  vehicles,
+  requiredVehicleKind,
+  onChanged,
+}: {
+  sessionId: string;
+  sessionStatus: SessionStatus;
+  acceptsRequests: boolean;
+  state: RiderState;
+  vehicles?: RiderGarageVehicle[];
+  requiredVehicleKind?: "car" | "motorcycle" | null;
+  onChanged?: () => void;
 }) {
   const t = useTranslations("participation.rider");
   const label = state.kind !== "none" && <StatusPill>{t(`state.${state.kind}`)}</StatusPill>;
@@ -48,15 +84,46 @@ function RiderActions({ sessionId, sessionStatus, acceptsRequests, state, onChan
           <LeaveButton sessionId={sessionId} onChanged={onChanged} />
         </div>
       )}
-      {canRequestJoin(state, sessionStatus, acceptsRequests) && <RequestJoinButton sessionId={sessionId} onChanged={onChanged} />}
+      {canRequestJoin(state, sessionStatus, acceptsRequests) && (
+        <RequestJoinButton
+          sessionId={sessionId}
+          vehicles={vehicles}
+          requiredVehicleKind={requiredVehicleKind}
+          onChanged={onChanged}
+        />
+      )}
     </div>
   );
 }
 
-/** Used by discovery previews and nearby cards: loads the viewer's state itself and reloads after every successful action. */
-export function JoinPanel({ sessionId, sessionStatus, acceptsRequests = sessionStatus === "open", capacity, enabled = true, getClient }: {
-  sessionId: string; sessionStatus: SessionStatus; acceptsRequests?: boolean; capacity: number; enabled?: boolean; getClient?: () => JoinReadClient;
+/** Used by discovery previews and nearby/premium cards: loads the viewer's state + Garage vehicles and reloads after every successful action. */
+export function JoinPanel({
+  sessionId,
+  sessionStatus,
+  acceptsRequests = sessionStatus === "open",
+  capacity,
+  requiredVehicleKind = null,
+  enabled = true,
+  getClient,
+}: {
+  sessionId: string;
+  sessionStatus: SessionStatus;
+  acceptsRequests?: boolean;
+  capacity: number;
+  requiredVehicleKind?: "car" | "motorcycle" | null;
+  enabled?: boolean;
+  getClient?: () => JoinReadClient;
 }) {
   const { load, reload } = useMyJoinRequests(sessionId, enabled, getClient);
-  return <JoinPanelView sessionId={sessionId} sessionStatus={sessionStatus} acceptsRequests={acceptsRequests} capacity={capacity} load={load} onChanged={reload} />;
+  return (
+    <JoinPanelView
+      sessionId={sessionId}
+      sessionStatus={sessionStatus}
+      acceptsRequests={acceptsRequests}
+      capacity={capacity}
+      requiredVehicleKind={requiredVehicleKind}
+      load={load}
+      onChanged={reload}
+    />
+  );
 }

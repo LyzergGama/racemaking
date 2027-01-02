@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { PhotoSlot } from "@/components/PhotoSlot";
 import { DataRow, SectionHeader, TechLabel } from "@/components/ui";
+import { DefaultVehicleButton } from "@/features/garage/DefaultVehicleButton";
 import { DeleteModButton, DeleteVehicleButton, ModificationForm } from "@/features/garage/forms";
 import { SpecSourceLabel } from "@/features/garage/SpecSourceLabel";
 import { createClient } from "@/lib/supabase/server";
@@ -30,7 +31,13 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
     <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-8">
       <Link href="/profile/garage" className="text-sm text-ash underline">{t("back")}</Link>
       <PhotoSlot alt={t("photo.alt", { make: v.make, model: v.model, year: v.year })} src={signed?.signedUrl} className="aspect-[4/3] w-full" />
-      <div><SectionHeader>{v.make} {v.model}</SectionHeader><TechLabel>{t(`opt.${v.kind}`)} · {v.year}</TechLabel></div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <SectionHeader>{v.make} {v.model}</SectionHeader>
+          <TechLabel>{t(`opt.${v.kind}`)} · {v.year}</TechLabel>
+        </div>
+        {owner && <DefaultVehicleButton id={id} isDefault={Boolean(v.is_default)} />}
+      </div>
       <section>
         <div className="mb-2 flex items-center gap-2"><TechLabel>{t("source")}</TechLabel><SpecSourceLabel source={v.spec_source} /></div>
         {rows.map(([k, val]) => <DataRow key={k} k={k} v={val} />)}
@@ -47,7 +54,7 @@ export default async function VehiclePage({ params }: { params: Promise<{ id: st
         {owner && <ModificationForm vehicleId={id} />}
       </section>
       {owner && (
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Link href={`/profile/garage/${id}/edit`} className="inline-flex min-h-11 items-center border border-line px-4 text-sm">{t("edit")}</Link>
           <DeleteVehicleButton id={id} />
         </div>)}

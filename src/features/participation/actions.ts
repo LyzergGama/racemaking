@@ -7,9 +7,10 @@ import { idSchema } from "@/features/sessions/schema";
 import { mapJoinError } from "./errors";
 
 /**
- * Phase 6 M2: thin wrappers over the M1 RPCs (request_to_join, withdraw_join_request, leave_session, approve_join_request, reject_join_request,
- * remove_participant) and transition_session. Authorization, capacity, locking and every status rule live in the database; clients have no write
- * grant on the join tables and nothing here uses a service-role key.
+ * Thin Server Action wrappers over participation RPCs:
+ *   - request_to_join_with_vehicle (enforces Garage vehicle registration + snapshots selected vehicle server-side)
+ *   - update_my_participant_vehicle (owner-only active vehicle switcher; organizers/others blocked in DB)
+ *   - withdraw_join_request, leave_session, approve_join_request, reject_join_request, remove_participant, transition_session
  */
 export type JoinActionState = { error?: string; ok?: boolean };
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "");
@@ -36,10 +37,40 @@ async function run(fd: FormData, spec: Spec): Promise<JoinActionState> {
   return { ok: true };
 }
 
-/** Rider: ask to join an open session. */
+/** Rider: ask to join an open session with a registered Garage vehicle (server enforces Garage & snapshots vehicle). */
 export async function requestToJoin(_prev: JoinActionState, fd: FormData): Promise<JoinActionState> {
-  return run(fd, { rpc: "request_to_join", field: "sessionId", arg: "p_session_id" });
+  const supabase = await requireUser();
+  const sessionId = str(fd, "sessionId");
+  if (!idSchema.safeParse(sessionId).success) return { error: NOT_FOUND };
+  const rawVehicleId = str(fd, "vehicleId").trim();
+  if (rawVehicleId !== "" && !idSchema.safeParse(rawVehicleId).success) {
+    return { error: "participation.err.vehicleNotFound" };
+  }
+  const { error } = await supabase.rpc("request_to_join_with_vehicle", {
+    p_session_id: sessionId,
+    p_vehicle_id: rawVehicleId === "" ? null : rawVehicleId,
+  });
+  if (error) return { error: mapJoinError(error) };
+  refresh(sessionId);
+  return { ok: true };
 }
+
+/** Active participant: switch THEIR OWN selected Garage vehicle for an active session. */
+export async function updateMyParticipantVehicle(_prev: JoinActionState, fd: FormData): Promise<JoinActionState> {
+  const supabase = await requireUser();
+  const sessionId = str(fd, "sessionId");
+  const vehicleId = str(fd, "vehicleId");
+  if (!idSchema.safeParse(sessionId).success) return { error: NOT_FOUND };
+  if (!idSchema.safeParse(vehicleId).success) return { error: "participation.err.vehicleNotFound" };
+  const { error } = await supabase.rpc("update_my_participant_vehicle", {
+    p_session_id: sessionId,
+    p_vehicle_id: vehicleId,
+  });
+  if (error) return { error: mapJoinError(error) };
+  refresh(sessionId);
+  return { ok: true };
+}
+
 /** Rider: withdraw a pending request. */
 export async function withdrawJoinRequest(_prev: JoinActionState, fd: FormData): Promise<JoinActionState> {
   return run(fd, { rpc: "withdraw_join_request", field: "requestId", arg: "p_request_id", sessionField: "sessionId" });
