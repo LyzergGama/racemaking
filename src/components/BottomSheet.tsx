@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/cn";
+import { triggerHaptic } from "@/lib/haptics";
 import type { SheetSnap } from "./AppShellState";
 
 export const SNAP_ORDER: readonly SheetSnap[] = ["peek", "half", "full"] as const;
@@ -213,6 +214,7 @@ export function BottomSheet({
 
   const handleToggleSnap = () => {
     if (suppressClickRef.current) return;
+    triggerHaptic("tap");
     onSnapChange(cycleSnap(snap));
   };
 
@@ -238,7 +240,8 @@ export function BottomSheet({
       data-sheet-snap={snap}
       style={{ "--rm-sheet-h": `${SNAP_HEIGHT_PCT[snap]}%` } as React.CSSProperties}
       className={cn(
-        "absolute inset-x-0 bottom-0 z-10 flex h-[var(--rm-sheet-h)] min-h-[11.5rem] max-h-[88%] flex-col border-t border-line bg-graphite/98 shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] data-[dragging=true]:transition-none md:inset-y-0 md:left-auto md:h-auto md:max-h-none md:min-h-0 md:w-80 md:border-l md:border-t-0 md:bg-graphite md:shadow-none md:transition-none",
+        "absolute inset-x-0 bottom-0 z-10 flex h-[var(--rm-sheet-h)] min-h-[11.5rem] max-h-[88%] flex-col border-t-2 border-line bg-graphite/98 shadow-[0_-12px_36px_rgba(0,0,0,0.72)] backdrop-blur-md transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] data-[dragging=true]:transition-none md:inset-y-0 md:left-auto md:h-auto md:max-h-none md:min-h-0 md:w-80 md:border-l md:border-t-0 md:border-l-line md:bg-graphite md:shadow-none md:transition-none",
+        expanded && "border-t-signal",
         className,
       )}
     >
@@ -248,7 +251,7 @@ export function BottomSheet({
         onPointerMove={onPointerMove}
         onPointerUp={(e) => finishDrag(e, false)}
         onPointerCancel={(e) => finishDrag(e, true)}
-        className="shrink-0 touch-none select-none md:touch-auto"
+        className="shrink-0 touch-none select-none border-b border-line/70 bg-obsidian/45 md:touch-auto"
       >
         <div className="flex items-center justify-center pt-2 pb-1 md:hidden">
           <button
@@ -258,9 +261,12 @@ export function BottomSheet({
             aria-expanded={expanded}
             onClick={handleToggleSnap}
             onKeyDown={handleKeyDown}
-            className="group relative flex min-h-7 w-28 cursor-grab items-center justify-center active:cursor-grabbing"
+            className="group relative flex min-h-7 w-32 cursor-grab items-center justify-center active:cursor-grabbing"
           >
-            <span className="h-1 w-10 bg-line transition-colors group-hover:bg-signal group-active:bg-signal" />
+            <span className="flex flex-col items-center gap-0.5" aria-hidden>
+              <span className={cn("h-0.5 w-11 transition-colors", expanded ? "bg-signal" : "bg-ash/80 group-hover:bg-signal")} />
+              <span className="h-0.5 w-7 bg-line transition-colors group-hover:bg-signal/60" />
+            </span>
             <span className="sr-only">{t("dragHandle")}</span>
             {snap === "full" ? (
               <ChevronDown size={12} className="absolute right-2 text-ash transition-colors group-hover:text-signal" aria-hidden />

@@ -17,6 +17,7 @@ import { DiscoveryBoundaryOverlay } from "./DiscoveryBoundaryOverlay";
 import { DiscoveryFilters } from "./DiscoveryFilters";
 import { DiscoveryMarkersLayer } from "./DiscoveryMarkersLayer";
 import { DiscoveryPanel } from "./DiscoveryPanel";
+import { MapWorldHud } from "./MapWorldHud";
 import { focusMapOnPlace, SelectedPlaceCard, SelectedPlaceOverlay } from "./SelectedPlaceOverlay";
 import { VenueGeometryOverlay } from "./VenueGeometryOverlay";
 import { geodesicCircleBounds } from "./discovery/circle";
@@ -33,10 +34,6 @@ import { useNearbyDiscovery } from "./discovery/useDiscovery";
 import { useVenueGeometry } from "./discovery/useVenueGeometry";
 
 const MapCanvas = dynamic(() => import("@/components/map/MapCanvas").then((m) => m.MapCanvas), { ssr: false });
-const grid = {
-  backgroundImage: "linear-gradient(var(--color-line) 1px,transparent 1px),linear-gradient(90deg,var(--color-line) 1px,transparent 1px)",
-  backgroundSize: "48px 48px",
-};
 
 function frameBoundary(map: MapLibreMap, origin: DiscoveryOrigin, duration: number) {
   try {
@@ -61,6 +58,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
   const filtersId = useId();
   const shellStore = useAppShellState();
   const [initialMapMemory] = useState(() => shellStore.getMapMemory());
+  const [hudCamera, setHudCamera] = useState<MapCamera | null>(initialMapMemory.camera);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [mapStatus, setMapStatus] = useState<MapStatus>("loading");
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -113,6 +111,7 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
 
   const handleCameraChange = useCallback(
     (camera: MapCamera) => {
+      setHudCamera(camera);
       shellStore.patchMapMemory({ camera });
     },
     [shellStore],
@@ -267,8 +266,10 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
 
   return (
     <div
-      className="relative h-full min-h-[480px] overflow-hidden bg-obsidian [--map-bottom-inset:12rem] md:[--map-bottom-inset:0px] md:[--map-right-inset:20rem]"
-      style={provider ? undefined : grid}
+      className={cn(
+        "relative h-full min-h-[480px] overflow-hidden bg-obsidian [--map-bottom-inset:12rem] md:[--map-bottom-inset:0px] md:[--map-right-inset:20rem]",
+        !provider && "rm-grid-bg",
+      )}
     >
       {provider ? (
         <MapCanvas
@@ -306,7 +307,11 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
         </div>
 
         <div className="no-scrollbar pointer-events-auto flex max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto pr-2 sm:flex-wrap sm:gap-2 sm:pr-0">
-          <span className="inline-flex min-h-11 shrink-0 items-center border border-signal/70 bg-graphite/95 px-2.5 font-mono text-[11px] uppercase tracking-widest text-bone shadow-lg backdrop-blur-md sm:px-3">
+          <span className="inline-flex min-h-11 shrink-0 items-center gap-2 border border-signal/80 bg-obsidian/92 px-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-bone shadow-lg backdrop-blur-md sm:px-3">
+            <span
+              className={origin ? "rm-status-pulse h-1.5 w-1.5 bg-acid" : "h-1.5 w-1.5 bg-signal"}
+              aria-hidden
+            />
             {t("map.radiusBadge")}
           </span>
           <button
@@ -316,11 +321,11 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             disabled={!backendConfigured}
             onClick={() => setFiltersOpen((o) => !o)}
             className={cn(
-              "rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border bg-graphite/95 px-2.5 text-sm text-bone shadow-lg backdrop-blur-md hover:border-ash disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3",
-              filtersOpen || nFilters > 0 ? "border-signal text-signal" : "border-line",
+              "rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border bg-graphite/95 px-2.5 font-mono text-xs uppercase tracking-wider text-bone shadow-lg backdrop-blur-md hover:border-signal disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3",
+              filtersOpen || nFilters > 0 ? "border-signal bg-obsidian/95 text-signal rm-glow-signal" : "border-line",
             )}
           >
-            <SlidersHorizontal size={16} aria-hidden />
+            <SlidersHorizontal size={15} aria-hidden />
             <span>
               {t("map.filter")}
               {nFilters > 0 ? ` (${nFilters})` : ""}
@@ -330,18 +335,18 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             type="button"
             disabled={!map || !origin}
             onClick={onRecenter}
-            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border border-line bg-graphite/95 px-2.5 text-sm text-bone shadow-lg backdrop-blur-md hover:border-ash disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3"
+            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border border-line bg-graphite/95 px-2.5 font-mono text-xs uppercase tracking-wider text-bone shadow-lg backdrop-blur-md hover:border-signal disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3"
           >
-            <LocateFixed size={16} aria-hidden />
+            <LocateFixed size={15} aria-hidden />
             <span>{t("map.recenter")}</span>
           </button>
           <button
             type="button"
             disabled={!backendConfigured || locating}
             onClick={onRefreshLocation}
-            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border border-line bg-graphite/95 px-2.5 text-sm text-bone shadow-lg backdrop-blur-md hover:border-ash disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3"
+            className="rm-press inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border border-line bg-graphite/95 px-2.5 font-mono text-xs uppercase tracking-wider text-bone shadow-lg backdrop-blur-md hover:border-signal disabled:cursor-not-allowed disabled:opacity-40 sm:gap-2 sm:px-3"
           >
-            <RefreshCw size={16} aria-hidden className={locating ? "animate-spin" : undefined} />
+            <RefreshCw size={15} aria-hidden className={locating ? "animate-spin" : undefined} />
             <span>{locating ? t("map.refreshingLocation") : t("map.refreshLocation")}</span>
           </button>
         </div>
@@ -369,19 +374,25 @@ export function MapScreen({ provider }: { provider: MapProviderConfig | null }) 
             </>
           )}
           {provider && !filtersOpen && mapStatus === "degraded" && (
-            <p role="status" className="border border-line bg-graphite/95 px-2.5 py-1 text-xs text-ash backdrop-blur-md">
+            <p role="status" className="border border-line bg-graphite/95 px-2.5 py-1 font-mono text-xs text-ash backdrop-blur-md">
               {t("map.degraded")}
             </p>
           )}
         </div>
       </div>
 
+      <MapWorldHud
+        camera={hudCamera}
+        sessionCount={originState.status === "ready" && state.result ? state.result.sessions.length : null}
+        originActive={Boolean(origin)}
+      />
+
       {provider && mapStatus === "failed" && (
         <div
           role="alert"
-          className="rm-sheet-enter absolute inset-x-6 top-1/3 z-20 mx-auto max-w-sm border border-signal bg-graphite/95 p-4 text-center shadow-2xl backdrop-blur-md md:mr-[22rem]"
+          className="rm-sheet-enter rm-hud-panel rm-hud-brackets absolute inset-x-6 top-1/3 z-20 mx-auto max-w-sm border-signal p-4 text-center backdrop-blur-md md:mr-[22rem]"
         >
-          <p className="font-display text-2xl">{t("map.failed")}</p>
+          <p className="font-display text-2xl tracking-wide">{t("map.failed")}</p>
           <p className="mt-1 text-sm text-ash">{t("map.failedHint")}</p>
           <Button type="button" className="mt-3" onClick={retryMap}>
             {t("map.retry")}

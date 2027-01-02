@@ -6,15 +6,16 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Map, Navigation, List, PlusSquare, MessageSquare, User } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { triggerHaptic } from "@/lib/haptics";
 import { useAppShellState } from "./AppShellState";
 
 const items = [
-  { k: "map", href: "/map", Icon: Map },
-  { k: "navigate", href: "/navigate", Icon: Navigation },
-  { k: "sessions", href: "/sessions", Icon: List },
-  { k: "create", href: "/create", Icon: PlusSquare },
-  { k: "chats", href: "/chats", Icon: MessageSquare },
-  { k: "profile", href: "/profile", Icon: User },
+  { k: "map", href: "/map", code: "01", Icon: Map },
+  { k: "navigate", href: "/navigate", code: "02", Icon: Navigation },
+  { k: "sessions", href: "/sessions", code: "03", Icon: List },
+  { k: "create", href: "/create", code: "04", Icon: PlusSquare },
+  { k: "chats", href: "/chats", code: "05", Icon: MessageSquare },
+  { k: "profile", href: "/profile", code: "06", Icon: User },
 ] as const;
 
 function isRouteActive(pathname: string, href: string): boolean {
@@ -155,6 +156,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       }
 
       // Start optimistic active highlight + delayed real progress bar if server fetch takes >90ms.
+      triggerHaptic("tap");
       if (barTimerRef.current) clearTimeout(barTimerRef.current);
       if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
       const fromPath = path;
@@ -172,39 +174,61 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const fullBleed = isFullBleedRoute(path);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-obsidian md:flex-row">
-      <aside className="hidden w-56 shrink-0 flex-col border-r border-line bg-graphite p-4 md:flex">
-        <div className="mb-6">
-          <div className="font-display text-3xl tracking-wide">
-            Race<span className="text-signal">MAKING</span>
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-obsidian md:flex-row">
+      {/* Subtle CRT scanline & vignette atmosphere — strictly non-interactive and disabled on reduced-motion */}
+      <div aria-hidden="true" className="rm-crt-overlay fixed inset-0 z-[60]" />
+
+      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-line bg-graphite p-4 md:flex">
+        <div>
+          <div className="mb-5 border-b border-line pb-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ash">RM // OS</span>
+              <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-acid">
+                <span className="rm-status-pulse h-1.5 w-1.5 bg-acid" aria-hidden />
+                LIVE
+              </span>
+            </div>
+            <div className="mt-1 font-display text-4xl leading-none tracking-[0.06em]">
+              Race<span className="text-signal">MAKING</span>
+            </div>
+            <div className="mt-1 font-mono text-[10px] tracking-[0.18em] text-ash">{t("brand.by")}</div>
           </div>
-          <div className="font-mono text-[10px] tracking-widest text-ash">{t("brand.by")}</div>
+          <nav aria-label={t("nav.primaryLabel")} className="flex flex-col gap-1">
+            {items.map(({ k, href, code, Icon }) => {
+              const committedActive = isRouteActive(path, href);
+              const visualActive = pendingHref ? pendingHref === href : committedActive;
+              return (
+                <Link
+                  key={k}
+                  href={href}
+                  prefetch
+                  scroll={false}
+                  aria-current={committedActive ? "page" : undefined}
+                  onClick={(e) => handleNavClick(e, href)}
+                  className={cn(
+                    "rm-press relative flex min-h-11 items-center gap-3 border-l-2 px-3 select-none",
+                    visualActive
+                      ? "border-signal bg-obsidian/85 text-signal shadow-[inset_0_0_0_1px_rgba(255,77,36,0.22)]"
+                      : "border-transparent text-ash hover:bg-obsidian/45 hover:text-bone",
+                  )}
+                >
+                  <span className="font-mono text-[9px] tracking-widest" aria-hidden>
+                    {code}
+                  </span>
+                  <Icon size={18} strokeWidth={visualActive ? 2.25 : 1.8} aria-hidden />
+                  <span className="font-mono text-[11px] uppercase tracking-[0.16em]">{t(`nav.${k}`)}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </div>
-        <nav aria-label={t("nav.primaryLabel")} className="flex flex-col gap-1">
-          {items.map(({ k, href, Icon }) => {
-            const committedActive = isRouteActive(path, href);
-            const visualActive = pendingHref ? pendingHref === href : committedActive;
-            return (
-              <Link
-                key={k}
-                href={href}
-                prefetch
-                scroll={false}
-                aria-current={committedActive ? "page" : undefined}
-                onClick={(e) => handleNavClick(e, href)}
-                className={cn(
-                  "rm-press relative flex min-h-11 items-center gap-3 border-l-2 px-3 select-none",
-                  visualActive
-                    ? "border-signal bg-obsidian/70 text-signal"
-                    : "border-transparent text-ash hover:bg-obsidian/40 hover:text-bone",
-                )}
-              >
-                <Icon size={20} aria-hidden />
-                <span className="font-mono text-[10px] tracking-widest">{t(`nav.${k}`)}</span>
-              </Link>
-            );
-          })}
-        </nav>
+
+        <div className="border-t border-line pt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-ash">
+          <div className="flex items-center justify-between">
+            <span>CHASSIS</span>
+            <span className="text-bone">IDN // GPS</span>
+          </div>
+        </div>
       </aside>
 
       <main
@@ -212,7 +236,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         data-shell-main
         className={cn(
           "relative min-h-0 flex-1 overscroll-y-contain",
-          fullBleed ? "overflow-y-auto md:overflow-hidden" : "overflow-y-auto",
+          fullBleed ? "overflow-y-auto md:overflow-hidden" : "rm-grid-bg overflow-y-auto",
         )}
       >
         {showProgressBar && (
@@ -222,7 +246,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             aria-busy="true"
             className="pointer-events-none sticky top-0 z-50 h-0.5 w-full overflow-hidden bg-line/60"
           >
-            <div className="rm-nav-progress h-full w-full bg-signal" />
+            <div className="rm-nav-progress h-full w-full bg-signal rm-glow-signal" />
           </div>
         )}
         {fullBleed ? (
@@ -237,7 +261,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <nav
         aria-label={t("nav.mobileLabel")}
         data-testid="mobile-bottom-nav"
-        className="pb-safe relative z-40 shrink-0 border-t border-line bg-graphite/95 backdrop-blur-md md:hidden"
+        className="pb-safe relative z-40 shrink-0 border-t border-line bg-graphite/96 shadow-[0_-6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md md:hidden"
       >
         <div className="flex items-stretch">
           {items.map(({ k, href, Icon }) => {
@@ -253,18 +277,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 onClick={(e) => handleNavClick(e, href)}
                 className={cn(
                   "rm-press relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 select-none px-0.5",
-                  visualActive ? "text-signal" : "text-ash hover:text-bone",
+                  visualActive
+                    ? "bg-obsidian/55 text-signal"
+                    : "text-ash hover:text-bone",
                 )}
               >
                 <span
                   aria-hidden
                   className={cn(
-                    "absolute inset-x-2 top-0 h-[2px] transition-opacity duration-150",
-                    visualActive ? "bg-signal opacity-100" : "bg-transparent opacity-0",
+                    "absolute inset-x-1.5 top-0 h-[2px] transition-all duration-150",
+                    visualActive ? "bg-signal opacity-100 rm-glow-signal" : "bg-transparent opacity-0",
                   )}
                 />
-                <Icon size={20} strokeWidth={visualActive ? 2.25 : 1.85} aria-hidden />
-                <span className="font-mono text-[9px] tracking-wider">{t(`nav.${k}`)}</span>
+                <Icon size={19} strokeWidth={visualActive ? 2.3 : 1.85} aria-hidden />
+                <span className="font-mono text-[9px] font-medium tracking-[0.12em]">{t(`nav.${k}`)}</span>
               </Link>
             );
           })}

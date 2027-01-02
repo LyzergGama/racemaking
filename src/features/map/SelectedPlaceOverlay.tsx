@@ -102,8 +102,10 @@ export function SelectedPlaceOverlay({
       const el = document.createElement("div");
       el.setAttribute("data-testid", "selected-place-marker");
       el.setAttribute("aria-label", place.name ?? place.label);
-      el.className = "pointer-events-none flex flex-col items-center";
-      el.innerHTML = `<div style="width:18px;height:18px;background:#c6ff3d;border:3px solid #0a0a0b;box-shadow:0 0 0 2px #ff5a1f,0 6px 18px rgba(0,0,0,0.75);transform:rotate(45deg);"></div>`;
+      el.className = "pointer-events-none relative flex items-center justify-center";
+      el.innerHTML =
+        `<span class="rm-marker-ping absolute h-8 w-8 border border-acid/80" style="transform:rotate(45deg);"></span>` +
+        `<span style="width:18px;height:18px;background:#B6FF00;border:3px solid #101114;box-shadow:0 0 0 2px #FF4D24,0 6px 20px rgba(0,0,0,0.8);transform:rotate(45deg);display:block;"></span>`;
 
       markerRef.current = new ml.Marker({ element: el, anchor: "center" })
         .setLngLat([place.lng, place.lat])
@@ -121,7 +123,7 @@ export function SelectedPlaceOverlay({
 }
 
 /**
- * Dark-industrial floating card showing details for the selected global search place on /map.
+ * Retro Motorsport HUD floating card showing details for the selected global search place on /map.
  */
 export function SelectedPlaceCard({
   place,
@@ -143,12 +145,12 @@ export function SelectedPlaceCard({
     <aside
       aria-label={t("selectedTitle")}
       data-testid="selected-place-card"
-      className="rm-dropdown-in pointer-events-auto w-full max-w-sm border border-acid/70 bg-graphite/98 p-3 shadow-2xl backdrop-blur-md"
+      className="rm-dropdown-in rm-hud-panel rm-hud-brackets rm-hud-brackets-acid pointer-events-auto w-full max-w-sm border-acid/75 p-3 backdrop-blur-md"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-widest text-acid">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-acid">
               <MapPin size={11} aria-hidden />
               {t("selectedTitle")}
             </span>
@@ -158,7 +160,7 @@ export function SelectedPlaceCard({
               </span>
             )}
           </div>
-          <h3 className="mt-1 truncate font-display text-2xl leading-tight tracking-wide text-bone">
+          <h3 className="mt-1 truncate font-display text-2xl leading-tight tracking-[0.05em] text-bone">
             {title}
           </h3>
           {place.subtitle && (
@@ -176,14 +178,14 @@ export function SelectedPlaceCard({
         </button>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
         <span className="font-mono text-[11px] tabular-nums text-ash">
           {place.lat.toFixed(5)}, {place.lng.toFixed(5)}
         </span>
         <button
           type="button"
           onClick={() => onNavigate(place)}
-          className="rm-press inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-signal bg-signal px-3 font-display text-base tracking-wide text-obsidian hover:bg-signal/90"
+          className="rm-press rm-chamfer-sm inline-flex min-h-9 cursor-pointer items-center gap-1.5 border border-signal bg-signal px-3.5 font-display text-base tracking-[0.08em] text-obsidian hover:bg-signal/90 hover:rm-glow-signal"
         >
           <Navigation size={14} aria-hidden />
           <span>{t("navigateHere")}</span>
@@ -194,7 +196,7 @@ export function SelectedPlaceCard({
         <p className="mt-2 font-mono text-[10px] text-ash">{t("discoveryUnchanged")}</p>
       )}
       {place.attribution && (
-        <p className="mt-1 font-mono text-[10px] text-ash/80">{place.attribution}</p>
+        <p className="mt-1 font-mono text-[10px] text-ash/85">{place.attribution}</p>
       )}
     </aside>
   );

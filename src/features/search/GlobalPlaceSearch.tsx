@@ -218,7 +218,7 @@ export function GlobalPlaceSearch({
         <div
           className={cn(
             "relative flex-1",
-            isOverlay && "shadow-lg",
+            isOverlay && "rm-hud-brackets shadow-[0_10px_28px_rgba(0,0,0,0.6)]",
           )}
         >
           {search.loading ? (
@@ -231,7 +231,7 @@ export function GlobalPlaceSearch({
             <Search
               size={16}
               aria-hidden
-              className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-ash"
+              className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-signal/85"
             />
           )}
 
@@ -257,7 +257,7 @@ export function GlobalPlaceSearch({
             spellCheck={false}
             className={cn(
               "min-h-11 w-full border border-line pl-9 pr-10 text-sm text-bone transition-colors placeholder:text-ash/80 focus:border-signal focus:outline-none",
-              isOverlay ? "bg-graphite/95 backdrop-blur-md" : "bg-obsidian",
+              isOverlay ? "bg-obsidian/92 backdrop-blur-md" : "bg-obsidian",
             )}
           />
 

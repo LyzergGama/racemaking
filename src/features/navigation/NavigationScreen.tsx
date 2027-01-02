@@ -1251,12 +1251,12 @@ export function NavigationScreen({
           aria-label={t("maneuverHudLabel")}
           className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 md:p-4"
         >
-          <div className="rm-dropdown-in pointer-events-auto mx-auto max-w-2xl border-2 border-line bg-obsidian/95 shadow-2xl backdrop-blur-md">
+          <div className="rm-dropdown-in rm-hud-panel rm-hud-brackets rm-hud-brackets-acid pointer-events-auto mx-auto max-w-2xl border-t-2 border-t-acid backdrop-blur-md">
             <div className="flex items-stretch">
               <div
                 className={cn(
                   "flex w-20 shrink-0 flex-col items-center justify-center border-r border-line p-3 sm:w-24",
-                  phase === "rerouting" ? "bg-signal text-obsidian" : "bg-acid text-obsidian",
+                  phase === "rerouting" ? "bg-signal text-obsidian rm-glow-signal" : "bg-acid text-obsidian rm-glow-acid",
                 )}
               >
                 <ManeuverIcon type={activeStep.maneuverType} modifier={activeStep.modifier} size={42} />
@@ -1265,12 +1265,12 @@ export function NavigationScreen({
                 <div className="flex items-baseline justify-between gap-2">
                   <span
                     data-testid="nav-maneuver-distance"
-                    className="font-display text-4xl leading-none tracking-wide text-acid tabular-nums sm:text-5xl"
+                    className="font-display text-4xl leading-none tracking-[0.05em] text-acid tabular-nums sm:text-5xl"
                   >
                     {formatNavDistance(progress.distanceToNextManeuverM)}
                   </span>
                   {activeStep.roadName && (
-                    <span className="truncate border border-line bg-graphite px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-bone">
+                    <span className="truncate border border-line bg-obsidian px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-bone">
                       {activeStep.roadName}
                     </span>
                   )}
@@ -1286,7 +1286,7 @@ export function NavigationScreen({
 
             {/* Lookahead next step */}
             {nextStep && (
-              <div className="flex items-center gap-2 border-t border-line bg-graphite/95 px-3.5 py-1.5 text-xs text-ash">
+              <div className="flex items-center gap-2 border-t border-line bg-obsidian/85 px-3.5 py-1.5 text-xs text-ash">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-ash">{t("thenLabel")}</span>
                 <ManeuverIcon type={nextStep.maneuverType} modifier={nextStep.modifier} size={15} className="shrink-0 text-bone" />
                 <span className="truncate text-bone">{formatStepInstruction(nextStep)}</span>
@@ -1351,7 +1351,7 @@ export function NavigationScreen({
                   <button
                     type="button"
                     onClick={() => void triggerReroute(position, destination, true)}
-                    className="min-h-8 shrink-0 touch-manipulation select-none border border-signal bg-signal px-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-obsidian"
+                    className="rm-press rm-chamfer-sm min-h-8 shrink-0 touch-manipulation select-none border border-signal bg-signal px-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-obsidian"
                   >
                     {t("rerouteRetry")}
                   </button>
@@ -1372,7 +1372,7 @@ export function NavigationScreen({
             mode: cameraMode === "heading_up" ? t("camera.headingUp") : t("camera.northUp"),
             heading: headingDisplay,
           })}
-          className="pointer-events-auto flex min-h-12 min-w-12 flex-col items-center justify-center border border-line bg-obsidian/95 px-2.5 py-1.5 text-bone shadow-lg hover:border-signal"
+          className="rm-press rm-hud-panel pointer-events-auto flex min-h-12 min-w-12 cursor-pointer flex-col items-center justify-center px-2.5 py-1.5 text-bone hover:border-signal"
         >
           <Compass
             size={20}
@@ -1383,7 +1383,7 @@ export function NavigationScreen({
           <span className="mt-0.5 font-mono text-[10px] leading-none tracking-wider text-bone tabular-nums">
             {compassLabel} {headingDisplay}
           </span>
-          <span className="font-mono text-[9px] uppercase tracking-widest text-ash">
+          <span className={cn("font-mono text-[9px] font-semibold uppercase tracking-widest", cameraMode === "heading_up" ? "text-acid" : "text-signal")}>
             {cameraMode === "heading_up" ? "3D" : "N↑"}
           </span>
         </button>
@@ -1394,7 +1394,7 @@ export function NavigationScreen({
             role="status"
             aria-live="polite"
             className={cn(
-              "pointer-events-auto flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider shadow-lg",
+              "pointer-events-auto flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider shadow-lg backdrop-blur-md",
               gpsBadge.cls,
             )}
           >
@@ -1420,7 +1420,7 @@ export function NavigationScreen({
             onClick={() => setStepsDrawerOpen((o) => !o)}
             aria-expanded={stepsDrawerOpen}
             aria-label={t("stepsListToggle")}
-            className="pointer-events-auto flex min-h-11 items-center gap-1.5 border border-line bg-obsidian/95 px-3 font-mono text-[11px] uppercase tracking-wider text-bone shadow-lg hover:border-signal"
+            className="rm-press rm-hud-panel pointer-events-auto flex min-h-11 cursor-pointer items-center gap-1.5 px-3 font-mono text-[11px] uppercase tracking-wider text-bone hover:border-signal"
           >
             <List size={15} aria-hidden />
             <span>{t("stepsShort")}</span>
@@ -1432,7 +1432,7 @@ export function NavigationScreen({
           <button
             type="button"
             onClick={handleRecenter}
-            className="pointer-events-auto flex min-h-11 items-center gap-1.5 border border-acid bg-acid px-3 font-mono text-xs font-semibold uppercase tracking-wider text-obsidian shadow-lg"
+            className="rm-press rm-chamfer-sm pointer-events-auto flex min-h-11 cursor-pointer items-center gap-1.5 border border-acid bg-acid px-3.5 font-mono text-xs font-semibold uppercase tracking-wider text-obsidian shadow-lg rm-glow-acid"
           >
             <LocateFixed size={15} aria-hidden />
             <span>{t("recenter")}</span>
@@ -1440,16 +1440,22 @@ export function NavigationScreen({
         )}
       </div>
 
-      {/* FLOATING LEFT SPEEDOMETER DURING ACTIVE GUIDANCE */}
+      {/* FLOATING LEFT DIGITAL SPEEDOMETER DURING ACTIVE GUIDANCE */}
       {isGuiding && (
         <div
           aria-label={t("speedometerLabel")}
-          className="pointer-events-none absolute bottom-44 left-3 z-20 border border-line bg-obsidian/95 px-3 py-2 text-center shadow-lg md:bottom-36 md:left-4"
+          className="rm-hud-panel rm-hud-brackets pointer-events-none absolute bottom-44 left-3 z-20 min-w-[78px] px-3 py-2 text-center md:bottom-36 md:left-4"
         >
-          <div data-testid="nav-speed-kmh" className="font-display text-4xl leading-none text-bone tabular-nums">
+          <div data-testid="nav-speed-kmh" className="font-display text-4xl leading-none tracking-wide text-bone tabular-nums">
             {speedKmh}
           </div>
-          <div className="font-mono text-[10px] uppercase tracking-widest text-ash">KM/H</div>
+          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-ash">KM/H</div>
+          <div className="mt-1.5 h-1 w-full bg-obsidian" aria-hidden>
+            <div
+              className="h-full bg-signal transition-[width] duration-150"
+              style={{ width: `${Math.min(100, Math.round((Number(speedKmh) || 0) / 1.8))}%` }}
+            />
+          </div>
         </div>
       )}
 
@@ -1741,21 +1747,21 @@ export function NavigationScreen({
                     <button
                       type="button"
                       onClick={handleStartNavigation}
-                      className="min-h-12 flex-1 touch-manipulation select-none border border-acid bg-acid px-5 font-display text-2xl tracking-wider text-obsidian"
+                      className="rm-press rm-chamfer-sm min-h-12 flex-1 cursor-pointer touch-manipulation select-none border border-acid bg-acid px-5 font-display text-2xl tracking-[0.08em] text-obsidian hover:bg-acid/90 hover:rm-glow-acid"
                     >
                       {t("startAction")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setStepsDrawerOpen((o) => !o)}
-                      className="min-h-12 touch-manipulation select-none border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
+                      className="rm-press min-h-12 cursor-pointer touch-manipulation select-none border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
                     >
                       {t("previewSteps", { n: route.steps.length })}
                     </button>
                     <button
                       type="button"
                       onClick={handleCancelNavigation}
-                      className="min-h-12 touch-manipulation select-none border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-ash hover:text-bone"
+                      className="rm-press min-h-12 cursor-pointer touch-manipulation select-none border border-line bg-obsidian px-4 font-mono text-xs uppercase tracking-wider text-ash hover:text-bone"
                     >
                       {t("cancelAction")}
                     </button>
@@ -1773,22 +1779,22 @@ export function NavigationScreen({
           aria-label={t("telemetryDockLabel")}
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-2.5 md:p-4"
         >
-          <div className="rm-sheet-enter pointer-events-auto mx-auto max-w-2xl border border-line bg-obsidian/95 shadow-2xl backdrop-blur-md">
-            <div className="grid grid-cols-3 divide-x divide-line border-b border-line">
+          <div className="rm-sheet-enter rm-hud-panel rm-hud-brackets pointer-events-auto mx-auto max-w-2xl backdrop-blur-md">
+            <div className="grid grid-cols-3 divide-x divide-line border-b border-line bg-obsidian/70">
               <div className="px-3 py-2">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-ash">{t("remainingDistance")}</div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-ash">{t("remainingDistance")}</div>
                 <div data-testid="nav-remaining-distance" className="font-display text-3xl leading-tight text-bone tabular-nums">
                   {formatNavDistance(progress.remainingDistanceM)}
                 </div>
               </div>
               <div className="px-3 py-2">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-ash">{t("remainingDuration")}</div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-ash">{t("remainingDuration")}</div>
                 <div data-testid="nav-remaining-duration" className="font-display text-3xl leading-tight text-acid tabular-nums">
                   {formatNavDuration(progress.remainingDurationS)}
                 </div>
               </div>
               <div className="px-3 py-2">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-ash">{t("metricEta")}</div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-ash">{t("metricEta")}</div>
                 <div data-testid="nav-eta" className="font-display text-3xl leading-tight text-bone tabular-nums">
                   {formatEtaClock(progress.etaMs)}
                 </div>
@@ -1811,7 +1817,7 @@ export function NavigationScreen({
                 <button
                   type="button"
                   onClick={handleStopGuidance}
-                  className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-line bg-graphite px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
+                  className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-line bg-obsidian px-3.5 font-mono text-xs uppercase tracking-wider text-bone hover:border-signal"
                 >
                   <Square size={12} aria-hidden />
                   <span>{t("stopAction")}</span>
@@ -1819,7 +1825,7 @@ export function NavigationScreen({
                 <button
                   type="button"
                   onClick={handleCancelNavigation}
-                  className="rm-press inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-signal bg-signal px-3.5 font-display text-base tracking-wide text-obsidian hover:bg-signal/90"
+                  className="rm-press rm-chamfer-sm inline-flex min-h-11 cursor-pointer touch-manipulation select-none items-center gap-1.5 border border-signal bg-signal px-4 font-display text-base tracking-[0.08em] text-obsidian hover:bg-signal/90 hover:rm-glow-signal"
                 >
                   <X size={14} aria-hidden />
                   <span>{t("cancelAction")}</span>
@@ -1838,13 +1844,13 @@ export function NavigationScreen({
           aria-live="assertive"
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-3 md:p-4"
         >
-          <div className="rm-sheet-enter pointer-events-auto mx-auto max-w-xl border-2 border-acid bg-obsidian/98 p-4 shadow-2xl backdrop-blur-md">
+          <div className="rm-sheet-enter rm-hud-panel rm-hud-brackets rm-hud-brackets-acid pointer-events-auto mx-auto max-w-xl border-2 border-acid p-4 backdrop-blur-md">
             <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center bg-acid text-obsidian">
+              <div className="rm-chamfer-sm flex h-12 w-12 shrink-0 items-center justify-center bg-acid text-obsidian rm-glow-acid">
                 <Flag size={26} strokeWidth={2.5} aria-hidden />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="font-display text-3xl leading-none tracking-wide text-acid">{t("arrivedTitle")}</p>
+                <p className="font-display text-3xl leading-none tracking-[0.06em] text-acid">{t("arrivedTitle")}</p>
                 <p className="mt-1 truncate text-sm text-bone">{destination.label}</p>
               </div>
             </div>
@@ -1852,7 +1858,7 @@ export function NavigationScreen({
               <button
                 type="button"
                 onClick={handleCancelNavigation}
-                className="rm-press min-h-11 cursor-pointer border border-acid bg-acid px-6 font-display text-xl tracking-wide text-obsidian hover:bg-acid/90"
+                className="rm-press rm-chamfer-sm min-h-11 cursor-pointer border border-acid bg-acid px-6 font-display text-xl tracking-[0.08em] text-obsidian hover:bg-acid/90 hover:rm-glow-acid"
               >
                 {t("doneAction")}
               </button>

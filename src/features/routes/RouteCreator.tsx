@@ -65,11 +65,11 @@ export function RouteCreator({
           className={cn(
             "rm-press flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-center transition-colors",
             method === "manual"
-              ? "bg-signal text-obsidian"
+              ? "bg-signal text-obsidian rm-glow-signal"
               : "text-bone hover:bg-graphite",
           )}
         >
-          <span className="inline-flex items-center gap-1.5 font-display text-lg leading-none tracking-wide">
+          <span className="inline-flex items-center gap-1.5 font-display text-lg leading-none tracking-[0.06em]">
             <PencilLine size={14} aria-hidden />
             {t("methods.manual")}
           </span>
@@ -92,11 +92,11 @@ export function RouteCreator({
           className={cn(
             "rm-press flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-center transition-colors",
             method === "a_to_b"
-              ? "bg-acid text-obsidian"
+              ? "bg-acid text-obsidian rm-glow-acid"
               : "text-bone hover:bg-graphite",
           )}
         >
-          <span className="inline-flex items-center gap-1.5 font-display text-lg leading-none tracking-wide">
+          <span className="inline-flex items-center gap-1.5 font-display text-lg leading-none tracking-[0.06em]">
             <RouteIcon size={14} aria-hidden />
             {t("methods.aToB")}
           </span>

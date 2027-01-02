@@ -17,20 +17,45 @@ export default async function GaragePage() {
     <div className="mx-auto max-w-2xl space-y-4 p-4 md:p-8">
       <div className="flex items-center justify-between gap-3">
         <SectionHeader>{t("title")}</SectionHeader>
-        <Link href="/profile/garage/new" className="inline-flex min-h-11 items-center border border-signal px-4 font-display text-lg tracking-wide text-signal">{t("add")}</Link>
+        <Link
+          href="/profile/garage/new"
+          className="rm-press rm-chamfer-sm inline-flex min-h-11 items-center border border-signal bg-signal px-4 font-display text-lg tracking-[0.08em] text-obsidian hover:bg-signal/90 hover:rm-glow-signal"
+        >
+          {t("add")}
+        </Link>
       </div>
-      {!vehicles?.length ? <EmptyState title={t("empty")} hint={t("emptyHint")} /> : (
-        <ul>{vehicles.map((v) => (
-          <li key={v.id}>
-            <Link href={`/profile/garage/${v.id}`} className="flex gap-4 border-b border-line py-3">
-              <PhotoSlot alt={t("photo.alt", { make: v.make, model: v.model, year: v.year })} src={url.get(v.cover_photo_path) ?? undefined} className="h-18 w-24 shrink-0" />
-              <div className="space-y-1">
-                <div className="font-display text-2xl">{v.make} {v.model}</div>
-                <div className="flex items-center gap-2"><TechLabel>{t(`opt.${v.kind}`)} · {v.year}</TechLabel><SpecSourceLabel source={v.spec_source} /></div>
-              </div>
-            </Link>
-          </li>))}
-        </ul>)}
+      <div className="stripe" aria-hidden />
+      {!vehicles?.length ? (
+        <EmptyState title={t("empty")} hint={t("emptyHint")} />
+      ) : (
+        <ul className="space-y-2.5">
+          {vehicles.map((v) => (
+            <li key={v.id}>
+              <Link
+                href={`/profile/garage/${v.id}`}
+                className="rm-card-press rm-hud-panel flex gap-4 border-l-4 border-l-signal p-3 hover:border-ash"
+              >
+                <PhotoSlot
+                  alt={t("photo.alt", { make: v.make, model: v.model, year: v.year })}
+                  src={url.get(v.cover_photo_path) ?? undefined}
+                  className="h-18 w-24 shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="truncate font-display text-2xl tracking-[0.05em] text-bone">
+                    {v.make} {v.model}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TechLabel>
+                      {t(`opt.${v.kind}`)} · {v.year}
+                    </TechLabel>
+                    <SpecSourceLabel source={v.spec_source} />
+                  </div>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

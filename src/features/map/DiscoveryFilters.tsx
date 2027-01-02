@@ -33,7 +33,12 @@ export function DiscoveryFilters({
 }) {
   const t = useTranslations("discovery");
   return (
-    <div id={id} role="group" aria-label={t("filtersTitle")} className="space-y-3 border border-line bg-graphite/98 p-3.5 backdrop-blur-md">
+    <div
+      id={id}
+      role="group"
+      aria-label={t("filtersTitle")}
+      className="rm-hud-panel rm-hud-brackets space-y-3 border-t-2 border-t-signal p-3.5 backdrop-blur-md"
+    >
       <div>
         <label htmlFor={`${id}-category`} className="block">
           <TechLabel>{t("fCategory")}</TechLabel>
