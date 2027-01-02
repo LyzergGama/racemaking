@@ -219,6 +219,58 @@ const LIVE_LOCATIONS = new Map();
 const SAVED_DRIVES = new Map();
 let savedDriveSeq = 1;
 
+const P9_REQUEST_ID = "99991111-1111-4111-8111-111111111111";
+const P9_NOTIF_ORG_ID = "99992222-2222-4222-8222-222222222222";
+const P9_NOTIF_STALE_ID = "99992222-2222-4222-8222-222222222223";
+const P9_NOTIF_RIDER_ID = "99993333-3333-4333-8333-333333333333";
+const P9_CREATED_SESSION_ID = "99994444-4444-4444-8444-444444444444";
+
+const P9_STATE = {
+  enabled: false,
+  orgRequestStatus: "pending",
+  orgNotifReadAt: null,
+  riderApprovedEnabled: false,
+  riderNotifReadAt: null,
+  registrationClosed: false,
+  joinedByQuickJoin: false,
+  createdSession: null,
+  messages: [
+    {
+      id: "99995555-5555-4555-8555-555555555501",
+      session_id: SESSION_ORGANIZER_COMPETE,
+      sender_id: "22222222-bbbb-4222-8222-222222222222",
+      sender_username: "org_e2e",
+      sender_alias: "Organizer E2E",
+      is_organizer: true,
+      body: "Selamat datang di Sentul Track Day! Briefing mulai 06:30 WIB.",
+      created_at: "2027-01-02T01:00:00.000Z",
+    },
+  ],
+};
+
+function resetP9State(mode = "off") {
+  P9_STATE.enabled = mode !== "off";
+  P9_STATE.orgRequestStatus = "pending";
+  P9_STATE.orgNotifReadAt = null;
+  P9_STATE.riderApprovedEnabled = mode === "rider_approved";
+  P9_STATE.riderNotifReadAt = null;
+  P9_STATE.registrationClosed = false;
+  P9_STATE.joinedByQuickJoin = false;
+  P9_STATE.createdSession = null;
+  P9_STATE.messages = [
+    {
+      id: "99995555-5555-4555-8555-555555555501",
+      session_id: SESSION_ORGANIZER_COMPETE,
+      sender_id: "22222222-bbbb-4222-8222-222222222222",
+      sender_username: "org_e2e",
+      sender_alias: "Organizer E2E",
+      is_organizer: true,
+      body: "Selamat datang di Sentul Track Day! Briefing mulai 06:30 WIB.",
+      created_at: "2027-01-02T01:00:00.000Z",
+    },
+  ];
+}
+
 function approxRouteDistanceM(coords) {
   let total = 0;
   const R = 6371008.8;
@@ -260,6 +312,12 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (url.pathname === "/__test/phase9/seed" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    resetP9State(String(body?.mode || "off"));
+    return sendJson(res, 200, { ok: true, mode: body?.mode || "off" });
+  }
+
   // Mock Supabase Auth endpoint
   if (url.pathname === "/auth/v1/user") {
     const token = bearerToken(req);
@@ -277,15 +335,22 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/rest/v1/rpc/get_joined_session") {
     const token = bearerToken(req);
     const body = await readJsonBody(req);
-    if (token === "participant-token" && body.p_id === SESSION_PARTICIPANT_RIDE) {
+    const sid = body.p_id || body.p_session_id;
+    if (token === "participant-token" && sid === SESSION_PARTICIPANT_RIDE) {
+      const starts = P9_STATE.riderApprovedEnabled
+        ? new Date(Date.now() + 45 * 60_000).toISOString()
+        : "2099-01-01T01:00:00.000Z";
+      const ends = P9_STATE.riderApprovedEnabled
+        ? new Date(Date.now() + 4 * 3600_000).toISOString()
+        : "2099-01-01T05:00:00.000Z";
       return sendJson(res, 200, {
         id: SESSION_PARTICIPANT_RIDE,
         title: "Night Convoy Sentul",
         description: "Konvoi malam menuju Sentul.",
         category: "convoy",
         status: "open",
-        starts_at: "2099-01-01T01:00:00.000Z",
-        ends_at: "2099-01-01T05:00:00.000Z",
+        starts_at: starts,
+        ends_at: ends,
         capacity: 15,
         requirements: null,
         vehicle_kind: "motorcycle",
@@ -308,12 +373,17 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/rest/v1/rpc/get_my_session") {
     const token = bearerToken(req);
     const body = await readJsonBody(req);
+    if (token === "organizer-token" && P9_STATE.createdSession && body.p_id === P9_CREATED_SESSION_ID) {
+      return sendJson(res, 200, P9_STATE.createdSession);
+    }
     if (token === "organizer-token" && body.p_id === SESSION_ORGANIZER_COMPETE) {
       return sendJson(res, 200, {
         id: SESSION_ORGANIZER_COMPETE,
         title: "Sentul Track Day E2E",
         description: "Sesi trek resmi.",
         category: "track_day",
+        session_kind: "track_day_multiplayer",
+        registration_closed: P9_STATE.registrationClosed,
         status: "open",
         starts_at: "2099-01-01T01:00:00.000Z",
         ends_at: "2099-01-01T05:00:00.000Z",
@@ -355,6 +425,290 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, null);
   }
 
+  if (url.pathname === "/rest/v1/rpc/get_sessions_map_meta" && req.method === "POST") {
+    return sendJson(res, 200, [
+      {
+        id: SESSION_ORGANIZER_COMPETE,
+        session_kind: "track_day_multiplayer",
+        payment_status: null,
+        registration_closed: P9_STATE.registrationClosed,
+      },
+      {
+        id: SESSION_PARTICIPANT_RIDE,
+        session_kind: "touring",
+        payment_status: null,
+        registration_closed: false,
+      },
+    ]);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_session_quick_preview" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.p_session_id === SESSION_PARTICIPANT_RIDE) {
+      return sendJson(res, 200, {
+        id: SESSION_PARTICIPANT_RIDE,
+        title: "Night Convoy Sentul",
+        session_kind: "touring",
+        category: "convoy",
+        status: "open",
+        starts_at: "2099-01-02T01:00:00.000Z",
+        ends_at: "2099-01-02T05:00:00.000Z",
+        capacity: 15,
+        slots_available: 11,
+        vehicle_kind: "motorcycle",
+        venue_id: null,
+        venue_name: null,
+        venue_province: null,
+        accepts_requests: true,
+        registration_closed: false,
+        payment_status: null,
+        organizer_name: "Organizer E2E",
+        organizer_verified: "organizer_verified",
+        description: "Touring santai malam ke Sentul dengan 2 checkpoint.",
+        requirements: "Helm full-face dan motor laik jalan.",
+        drag_config: null,
+        track_route_mode: null,
+      });
+    }
+    if (body.p_session_id === SESSION_ORGANIZER_COMPETE) {
+      return sendJson(res, 200, {
+        id: SESSION_ORGANIZER_COMPETE,
+        title: "Sentul Track Day E2E",
+        session_kind: "track_day_multiplayer",
+        category: "track_day",
+        status: "open",
+        starts_at: "2099-01-01T01:00:00.000Z",
+        ends_at: "2099-01-01T05:00:00.000Z",
+        capacity: 20,
+        slots_available: 14,
+        vehicle_kind: "car",
+        venue_id: VENUE_SENTUL_ID,
+        venue_name: "Sirkuit Internasional Sentul",
+        venue_province: "Jawa Barat",
+        accepts_requests: !P9_STATE.registrationClosed,
+        registration_closed: P9_STATE.registrationClosed,
+        payment_status: null,
+        organizer_name: "Organizer E2E",
+        organizer_verified: "organizer_verified",
+        description: "Sesi track day resmi di Sirkuit Internasional Sentul.",
+        requirements: "Helm standar balap dan sabuk pengaman.",
+        drag_config: null,
+        track_route_mode: "preset_circuit",
+      });
+    }
+    return sendJson(res, 200, null);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_session_revamp_meta" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.p_session_id === P9_CREATED_SESSION_ID && P9_STATE.createdSession) {
+      return sendJson(res, 200, {
+        session_kind: P9_STATE.createdSession.session_kind || "meet_up",
+        touring_checkpoints: null,
+        drag_config: null,
+        track_route_mode: "preset_circuit",
+        custom_venue_route_id: null,
+        payment_status: null,
+        registration_closed: Boolean(P9_STATE.createdSession.registration_closed),
+      });
+    }
+    return sendJson(res, 200, {
+      session_kind: body.p_session_id === SESSION_PARTICIPANT_RIDE ? "touring" : "track_day_multiplayer",
+      touring_checkpoints: null,
+      drag_config: null,
+      track_route_mode: "preset_circuit",
+      custom_venue_route_id: null,
+      payment_status: null,
+      registration_closed:
+        body.p_session_id === SESSION_ORGANIZER_COMPETE ? P9_STATE.registrationClosed : false,
+    });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/list_my_notifications_v3" && req.method === "POST") {
+    const token = bearerToken(req);
+    if (!P9_STATE.enabled) return sendJson(res, 200, []);
+    if (token === "organizer-token") {
+      return sendJson(res, 200, [
+        {
+          notification_id: P9_NOTIF_ORG_ID,
+          session_id: SESSION_ORGANIZER_COMPETE,
+          kind: "join_request_received",
+          new_deadline: null,
+          created_at: "2027-01-02T03:00:00.000Z",
+          read_at: P9_STATE.orgNotifReadAt,
+          session_category: "track_day",
+          session_kind: "track_day_multiplayer",
+          session_status: "open",
+          starts_at: "2099-01-01T01:00:00.000Z",
+          ends_at: "2099-01-01T05:00:00.000Z",
+          accepts_requests: !P9_STATE.registrationClosed,
+          request_status: P9_STATE.orgRequestStatus,
+          session_title: "Sentul Track Day E2E",
+          metadata: {
+            request_id: P9_REQUEST_ID,
+            requester_name: "Budi Rider",
+            requester_username: "budi_r25",
+            vehicle_label: "Yamaha R25 (2023)",
+            vehicle_kind: "motorcycle",
+          },
+        },
+        {
+          notification_id: P9_NOTIF_STALE_ID,
+          session_id: SESSION_ORGANIZER_COMPETE,
+          kind: "join_request_received",
+          new_deadline: null,
+          created_at: "2027-01-02T02:00:00.000Z",
+          read_at: "2027-01-02T02:05:00.000Z",
+          session_category: "track_day",
+          session_kind: "track_day_multiplayer",
+          session_status: "open",
+          starts_at: "2099-01-01T01:00:00.000Z",
+          ends_at: "2099-01-01T05:00:00.000Z",
+          accepts_requests: true,
+          request_status: "withdrawn",
+          session_title: "Sentul Track Day E2E",
+          metadata: {
+            request_id: "99991111-1111-4111-8111-111111111199",
+            requester_name: "Siti Former",
+            requester_username: "siti_x",
+            vehicle_label: "Honda CBR250RR (2023)",
+            vehicle_kind: "motorcycle",
+          },
+        },
+      ]);
+    }
+    if (token === "participant-token" && P9_STATE.riderApprovedEnabled) {
+      const starts = new Date(Date.now() + 45 * 60_000).toISOString();
+      const ends = new Date(Date.now() + 4 * 3600_000).toISOString();
+      return sendJson(res, 200, [
+        {
+          notification_id: P9_NOTIF_RIDER_ID,
+          session_id: SESSION_PARTICIPANT_RIDE,
+          kind: "join_request_approved",
+          new_deadline: null,
+          created_at: new Date().toISOString(),
+          read_at: P9_STATE.riderNotifReadAt,
+          session_category: "convoy",
+          session_kind: "touring",
+          session_status: "open",
+          starts_at: starts,
+          ends_at: ends,
+          accepts_requests: true,
+          request_status: "approved",
+          session_title: "Night Convoy Sentul",
+          metadata: {},
+        },
+      ]);
+    }
+    return sendJson(res, 200, []);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/mark_notification_read" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.p_notification_id === P9_NOTIF_RIDER_ID) {
+      P9_STATE.riderNotifReadAt = new Date().toISOString();
+    }
+    return sendJson(res, 200, true);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/request_to_join_with_vehicle" && req.method === "POST") {
+    P9_STATE.joinedByQuickJoin = true;
+    return sendJson(res, 200, P9_REQUEST_ID);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/approve_join_request" && req.method === "POST") {
+    if (P9_STATE.orgRequestStatus !== "pending") {
+      return sendJson(res, 400, { code: "23514", message: "only a pending request can be approved" });
+    }
+    P9_STATE.orgRequestStatus = "approved";
+    P9_STATE.orgNotifReadAt = new Date().toISOString();
+    P9_STATE.riderApprovedEnabled = true;
+    return sendJson(res, 200, "55550000-0000-4000-8000-000000000009");
+  }
+
+  if (url.pathname === "/rest/v1/rpc/reject_join_request" && req.method === "POST") {
+    if (P9_STATE.orgRequestStatus !== "pending") {
+      return sendJson(res, 400, { code: "23514", message: "only a pending request can be rejected" });
+    }
+    P9_STATE.orgRequestStatus = "rejected";
+    P9_STATE.orgNotifReadAt = new Date().toISOString();
+    return sendJson(res, 200, null);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/set_session_registration_open" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.p_session_id === P9_CREATED_SESSION_ID && P9_STATE.createdSession) {
+      P9_STATE.createdSession.status = "open";
+      P9_STATE.createdSession.registration_closed = !body.p_open;
+    } else {
+      P9_STATE.registrationClosed = !body.p_open;
+    }
+    return sendJson(res, 200, "open");
+  }
+
+  if (url.pathname === "/rest/v1/rpc/transition_session" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    if (body.p_id === P9_CREATED_SESSION_ID && P9_STATE.createdSession) {
+      P9_STATE.createdSession.status = String(body.p_to || "published");
+    }
+    return sendJson(res, 200, null);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/list_session_messages" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    return sendJson(res, 200, {
+      session_id: String(body.p_session_id),
+      can_send: true,
+      messages: P9_STATE.messages.filter((m) => m.session_id === body.p_session_id),
+    });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/send_session_message" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 403, { code: "42501", message: "forbidden" });
+    const body = await readJsonBody(req);
+    const msg = {
+      id: `99995555-5555-4555-8555-${String(P9_STATE.messages.length + 10).padStart(12, "0")}`,
+      session_id: String(body.p_session_id),
+      sender_id: user.id,
+      sender_username: token === "organizer-token" ? "org_e2e" : "rider_e2e",
+      sender_name: token === "organizer-token" ? "Organizer E2E" : "Rider E2E",
+      is_organizer: token === "organizer-token",
+      is_me: true,
+      body: String(body.p_body || "").trim(),
+      created_at: new Date().toISOString(),
+    };
+    P9_STATE.messages.push(msg);
+    return sendJson(res, 200, msg);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/list_my_session_chats" && req.method === "POST") {
+    const token = bearerToken(req);
+    if (!USERS_BY_TOKEN[token]) return sendJson(res, 200, []);
+    const last = P9_STATE.messages[P9_STATE.messages.length - 1] || null;
+    return sendJson(res, 200, [
+      {
+        session_id: SESSION_ORGANIZER_COMPETE,
+        title: "Sentul Track Day E2E",
+        category: "track_day",
+        session_kind: "track_day_multiplayer",
+        status: "open",
+        starts_at: "2099-01-01T01:00:00.000Z",
+        ends_at: "2099-01-01T05:00:00.000Z",
+        is_organizer: token === "organizer-token",
+        last_message: last
+          ? {
+              body: last.body,
+              sender_name: last.sender_name || last.sender_alias || last.sender_username,
+              created_at: last.created_at,
+            }
+          : null,
+        message_count: P9_STATE.messages.length,
+      },
+    ]);
+  }
+
   if (url.pathname === "/rest/v1/approved_venues") {
     const idFilter = url.searchParams.get("id") || "";
     const accept = String(req.headers.accept || "");
@@ -368,8 +722,30 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, row ? [row] : []);
   }
 
+  if (url.pathname === "/rest/v1/rpc/list_my_join_requests") {
+    if (P9_STATE.joinedByQuickJoin && bearerToken(req) === "participant-token") {
+      return sendJson(res, 200, [
+        {
+          request_id: P9_REQUEST_ID,
+          session_id: SESSION_PARTICIPANT_RIDE,
+          request_status: "pending",
+          requested_at: new Date().toISOString(),
+          resolved_at: null,
+          participant_status: null,
+          joined_at: null,
+          session_status: "open",
+          category: "convoy",
+          starts_at: "2099-01-02T01:00:00.000Z",
+          ends_at: "2099-01-02T05:00:00.000Z",
+          capacity: 15,
+          venue_name: null,
+        },
+      ]);
+    }
+    return sendJson(res, 200, []);
+  }
+
   if (
-    url.pathname === "/rest/v1/rpc/list_my_join_requests" ||
     url.pathname === "/rest/v1/rpc/list_my_notifications" ||
     url.pathname === "/rest/v1/rpc/list_my_notifications_v2" ||
     url.pathname === "/rest/v1/rpc/list_premium_sessions"
@@ -699,6 +1075,37 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/rest/v1/sessions") {
     const token = bearerToken(req);
+    if (req.method === "POST" && token === "organizer-token") {
+      const body = await readJsonBody(req);
+      const created = {
+        id: P9_CREATED_SESSION_ID,
+        title: String(body.title || "Sesi Baru E2E"),
+        description: body.description ?? null,
+        category: String(body.category || "meet_up"),
+        session_kind: String(body.session_kind || "meet_up"),
+        registration_closed: false,
+        status: "draft",
+        starts_at: String(body.starts_at || "2099-01-01T01:00:00.000Z"),
+        ends_at: String(body.ends_at || "2099-01-01T05:00:00.000Z"),
+        capacity: Number(body.capacity || 20),
+        requirements: body.requirements ?? null,
+        vehicle_kind: body.vehicle_kind ?? null,
+        area_label: body.area_label ?? "Jakarta",
+        destination_label: body.destination_label ?? null,
+        residential_confirmed: Boolean(body.residential_confirmed),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        venue_id: body.venue_id ?? null,
+        approved_venues: null,
+        meeting_point: { lat: -6.22, lng: 106.81 },
+      };
+      P9_STATE.createdSession = created;
+      const accept = String(req.headers.accept || "");
+      if (accept.includes("application/vnd.pgrst.object+json")) {
+        return sendJson(res, 201, { id: P9_CREATED_SESSION_ID });
+      }
+      return sendJson(res, 201, [{ id: P9_CREATED_SESSION_ID }]);
+    }
     if (token === "organizer-token") {
       const extra = Array.from({ length: 8 }, (_, idx) => ({
         id: `eeee5555-5555-4555-8555-55555555550${idx}`,

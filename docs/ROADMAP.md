@@ -69,9 +69,11 @@ There is no `touring` session type.
 | Phase 8 RACE session and lap timing | Complete (M8-0–M8-5 merged in PRs #14–#15, `41de05e`; real-device field validation & hosted migrations remain separate gates) |
 | Standalone In-App GPS Navigation (`/navigate`) & Session Built-In Navigation | Complete (merged in PRs #17–#18, [ADR 0020](adr/0020-in-app-gps-navigation.md); server routing/geocoding env config and real-device road validation remain external gates) |
 | M9 — Fluid Mobile UI | Complete (merged in PR #19, `50a5232`) |
-| M10 — Global Place Search & Map Discovery | Complete (core & diagnostics merged in PRs #20–#21, `5035d04`; dual concurrent MapTiler Geo + POI search enhancement implemented on `feat/m10-poi-search-and-atob-routes`, [ADR 0021](adr/0021-global-place-search.md); server backend `MAPTILER_API_KEY` without HTTP-origin restriction & optional `PHOTON_BASE_URL` remain external env config) |
+| M10 — Global Place Search & Map Discovery | Complete (core & diagnostics merged in PRs #20–#21, `5035d04`; dual concurrent MapTiler Geo + POI search enhancement merged in PR #22, [ADR 0021](adr/0021-global-place-search.md); server backend `MAPTILER_API_KEY` without HTTP-origin restriction & optional `PHOTON_BASE_URL` remain external env config) |
+| Live Session Tracking, Session System Revamp (9 kinds + Garage) & Drive Telemetry | Complete (merged in PR #25, `5759868`, [ADR 0022](adr/0022-live-session-revamp-telemetry.md); hosted Supabase migrations require explicit approval) |
+| Phase 9 — Session UX Revamp (Quick Join, Organizer Notifications, Acceptance & Reminders, Publish-by-Default, Organizer Dashboard, Live Session Chat & 9-Kind Visual Identity) | IMPLEMENTED · VALIDATED on `feat/phase-9-session-ux-revamp` ([ADR 0023](adr/0023-phase9-session-ux-revamp.md); hosted Supabase migration `20270102000004_phase9_session_ux_revamp.sql` requires explicit approval before applying to production) |
 | Vercel deployment | Deployed |
-| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8/M9/M10 work) |
+| Hosted Supabase project | Configured; separate from local development (untouched by Phase 7/8/9/M9/M10 work) |
 | Public launch readiness | Not ready |
 
 A feature marked complete below refers to the implementation milestone. It does not imply that the entire product is ready for public launch.
