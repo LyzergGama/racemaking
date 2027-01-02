@@ -412,6 +412,15 @@ Riders compete individually. Racing Groups provide identity and group rankings; 
 
 The expiry function already exists. Scheduling it is separate work. Strict participant private-access expiry is governed by `sessions.ends_at` and does not wait for this scheduled status transition.
 
+### M11 — Live Session Tracking, Session System Revamp + Garage Integration & Drive Telemetry
+**Status: IMPLEMENTED · VALIDATED (pending PR review & explicit cloud DB migration approval)**
+
+See [ADR 0003](adr/0003-location-privacy.md) (revised) and [ADR 0022](adr/0022-live-session-revamp-drive-telemetry.md):
+
+- **Live Session Tracking & Route Monitoring:** Opt-in, active-session-only real-time participant location sharing (`session_live_locations`, Supabase Realtime, strict RLS & server-side RPCs), Garage vehicle avatar above smoothly interpolated participant markers (reusing `GpsMarkerAnimator`, never feeding interpolated visual coordinates back into GPS/monitoring/DB), planned-route off-route & progress-along-route lag monitoring with persistence/cooldown deduplication and organizer notifications (`participant_off_route`, `participant_behind`).
+- **Session System Revamp + Garage Integration:** 9-kind taxonomy (RIDE: `meet_up`, `group_ride`, `community_event`, `touring` with checkpoints, `premium_event` globally discoverable beyond 100 km with payments disabled/`coming_soon`; RACE: `track_day_solo`, `track_day_multiplayer` with preset circuit or `ST_CoveredBy` venue-bound custom route, `drag_race_solo`, `drag_race_multiplayer` with distance/timing config), backward-compatible legacy backfill, mandatory Garage vehicle selection on join (`vehicles.is_default`, empty-Garage block, immutable historical `vehicle_snapshot`), and live session roster with tappable participant detail cards.
+- **Drive Telemetry (strictly separate from Phase 8 RACE timing):** Explicit foreground-only drive recording from raw validated GPS + optional DeviceMotion/DeviceOrientation IMU sensors, distance/avg/top speed, 0–100 km/h and 100/200/400/1000m splits, clearly labeled left/right lean angle estimates (unreliable readings rejected, zero fabrication), user-triggered Finish action replacing Stop on approach (never automatic), and owner-private Drive History (`/drives`, `/drives/[id]`).
+
 ---
 
 ## 6. Infrastructure and deployment
