@@ -215,6 +215,9 @@ const ROUTE_SHELL_TO_SENTUL = {
 
 const SAVED_ROUTES = new Map();
 let savedRouteSeq = 1;
+const LIVE_LOCATIONS = new Map();
+const SAVED_DRIVES = new Map();
+let savedDriveSeq = 1;
 
 function approxRouteDistanceM(coords) {
   let total = 0;
@@ -365,8 +368,288 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, row ? [row] : []);
   }
 
-  if (url.pathname === "/rest/v1/rpc/list_my_join_requests" || url.pathname === "/rest/v1/rpc/list_my_notifications") {
+  if (
+    url.pathname === "/rest/v1/rpc/list_my_join_requests" ||
+    url.pathname === "/rest/v1/rpc/list_my_notifications" ||
+    url.pathname === "/rest/v1/rpc/list_my_notifications_v2" ||
+    url.pathname === "/rest/v1/rpc/list_premium_sessions"
+  ) {
     return sendJson(res, 200, []);
+  }
+
+  if (url.pathname === "/rest/v1/vehicles") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 200, []);
+    return sendJson(res, 200, [
+      {
+        id: "77770000-0000-4000-8000-000000000001",
+        owner_id: user.id,
+        kind: "motorcycle",
+        make: "Yamaha",
+        model: "R25",
+        year: 2023,
+        photo_path: null,
+        is_default: true,
+      },
+    ]);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_session_roster" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 200, null);
+    const body = await readJsonBody(req);
+    const sid = String(body?.p_session_id || "");
+    const allowedParticipant = token === "participant-token" && sid === SESSION_PARTICIPANT_RIDE;
+    const allowedOrganizer = token === "organizer-token" && sid === SESSION_ORGANIZER_COMPETE;
+    if (!allowedParticipant && !allowedOrganizer) return sendJson(res, 200, null);
+
+    const myLoc = LIVE_LOCATIONS.get(`${sid}:${user.id}`) || null;
+    const nowIso = new Date().toISOString();
+    return sendJson(res, 200, {
+      session_id: sid,
+      status: "in_progress",
+      session_kind: allowedOrganizer ? "track_day_multiplayer" : "group_ride",
+      ends_at: "2099-01-01T05:00:00.000Z",
+      server_now: nowIso,
+      is_organizer: allowedOrganizer,
+      organizer: {
+        user_id: "22222222-bbbb-4222-8222-222222222222",
+        role: "organizer",
+        username: "org_e2e",
+        alias: "Organizer E2E",
+        is_me: allowedOrganizer,
+        vehicle_snapshot: null,
+        is_sharing: Boolean(allowedOrganizer && myLoc),
+        live_location: allowedOrganizer ? myLoc : null,
+      },
+      participants: [
+        {
+          participant_id: "55550000-0000-4000-8000-000000000001",
+          user_id: "11111111-aaaa-4111-8111-111111111111",
+          role: "participant",
+          username: "rider_e2e",
+          alias: "Rider E2E",
+          is_me: allowedParticipant,
+          arrival_verified: false,
+          vehicle_id: "77770000-0000-4000-8000-000000000001",
+          vehicle_snapshot: {
+            id: "77770000-0000-4000-8000-000000000001",
+            kind: "motorcycle",
+            make: "Yamaha",
+            model: "R25",
+            year: 2023,
+            label: "2023 Yamaha R25",
+            cover_photo_path: null,
+          },
+          is_sharing: Boolean(allowedParticipant && myLoc),
+          live_location: allowedParticipant ? myLoc : null,
+        },
+        {
+          participant_id: "55550000-0000-4000-8000-000000000002",
+          user_id: "44444444-dddd-4444-8444-444444444444",
+          role: "participant",
+          username: "budi_r",
+          alias: "Budi Rider",
+          is_me: false,
+          arrival_verified: false,
+          vehicle_id: "77770000-0000-4000-8000-000000000002",
+          vehicle_snapshot: {
+            id: "77770000-0000-4000-8000-000000000002",
+            kind: "motorcycle",
+            make: "Kawasaki",
+            model: "ZX-25R",
+            year: 2024,
+            label: "2024 Kawasaki ZX-25R",
+            cover_photo_path: null,
+          },
+          is_sharing: true,
+          live_location: {
+            lat: -6.533,
+            lng: 106.854,
+            accuracy_m: 7,
+            heading_deg: 45,
+            speed_mps: 14,
+            route_progress_m: 620,
+            off_route_distance_m: 2,
+            is_off_route: false,
+            is_behind: false,
+            is_stationary: false,
+            fix_recorded_at: nowIso,
+            updated_at: nowIso,
+          },
+        },
+      ],
+    });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/upsert_live_location" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 403, { code: "42501", message: "forbidden" });
+    const body = await readJsonBody(req);
+    const sid = String(body?.p_session_id || "");
+    const allowed =
+      (token === "participant-token" && sid === SESSION_PARTICIPANT_RIDE) ||
+      (token === "organizer-token" && sid === SESSION_ORGANIZER_COMPETE);
+    if (!allowed) return sendJson(res, 403, { code: "P0002", message: "not_authorized" });
+    const nowIso = new Date().toISOString();
+    LIVE_LOCATIONS.set(`${sid}:${user.id}`, {
+      lat: Number(body.p_lat),
+      lng: Number(body.p_lng),
+      accuracy_m: Number(body.p_accuracy_m ?? 6),
+      heading_deg: body.p_heading_deg ?? null,
+      speed_mps: body.p_speed_mps ?? null,
+      route_progress_m: null,
+      off_route_distance_m: null,
+      is_off_route: Boolean(body.p_is_off_route),
+      is_behind: Boolean(body.p_is_behind),
+      is_stationary: Boolean(body.p_is_stationary),
+      fix_recorded_at: String(body.p_fix_recorded_at || nowIso),
+      updated_at: nowIso,
+    });
+    return sendJson(res, 200, { accepted: true, throttled: false });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/stop_live_location" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (user) {
+      const body = await readJsonBody(req);
+      LIVE_LOCATIONS.delete(`${String(body?.p_session_id || "")}:${user.id}`);
+    }
+    return sendJson(res, 200, { stopped: true });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/report_session_route_alert" && req.method === "POST") {
+    return sendJson(res, 200, { sent: true });
+  }
+
+  if (url.pathname === "/rest/v1/rpc/save_drive_recording" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 401, { message: "Unauthorized" });
+    const body = await readJsonBody(req);
+    const p = body?.p_payload && typeof body.p_payload === "object" ? body.p_payload : {};
+    const id = `88880000-0000-4000-8000-${String(savedDriveSeq++).padStart(12, "0")}`;
+    const nowIso = new Date().toISOString();
+    const record = {
+      id,
+      user_id: user.id,
+      session_id: p.session_id ?? null,
+      vehicle_id: p.vehicle_id ?? null,
+      vehicle_snapshot: null,
+      title: String(p.title || "Drive E2E"),
+      status: p.status === "interrupted" ? "interrupted" : "finished",
+      started_at: p.started_at || nowIso,
+      ended_at: p.ended_at || nowIso,
+      duration_ms: Number(p.duration_ms ?? 0),
+      paused_ms: Number(p.paused_ms ?? 0),
+      distance_m: Number(p.distance_m ?? 0),
+      avg_speed_kmh: p.avg_speed_kmh ?? null,
+      top_speed_kmh: p.top_speed_kmh ?? null,
+      zero_to_hundred_ms: p.zero_to_hundred_ms ?? null,
+      best_100m_ms: p.best_100m_ms ?? null,
+      best_200m_ms: p.best_200m_ms ?? null,
+      best_400m_ms: p.best_400m_ms ?? null,
+      best_1000m_ms: p.best_1000m_ms ?? null,
+      max_lean_left_deg: p.max_lean_left_deg ?? null,
+      max_lean_right_deg: p.max_lean_right_deg ?? null,
+      lean_estimation_method: p.lean_estimation_method || "unavailable",
+      gps_sample_count: Number(p.gps_sample_count ?? 0),
+      valid_sample_count: Number(p.valid_sample_count ?? 0),
+      rejected_sample_count: Number(p.rejected_sample_count ?? 0),
+      imu_supported: Boolean(p.imu_supported),
+      imu_permission_granted: Boolean(p.imu_permission_granted),
+      interruption_reason: p.interruption_reason ?? null,
+      quality_notes: Array.isArray(p.quality_notes) ? p.quality_notes : [],
+      route_geometry: p.route_geometry ?? null,
+      has_route_geometry: Boolean(p.route_geometry),
+      created_at: nowIso,
+    };
+    SAVED_DRIVES.set(id, record);
+    return sendJson(res, 200, id);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/list_my_drives" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 200, []);
+    const list = Array.from(SAVED_DRIVES.values())
+      .filter((d) => d.user_id === user.id)
+      .reverse()
+      .map((d) => ({
+        id: d.id,
+        title: d.title,
+        status: d.status,
+        started_at: d.started_at,
+        ended_at: d.ended_at,
+        duration_ms: d.duration_ms,
+        paused_ms: d.paused_ms,
+        distance_m: d.distance_m,
+        avg_speed_kmh: d.avg_speed_kmh,
+        top_speed_kmh: d.top_speed_kmh,
+        zero_to_hundred_ms: d.zero_to_hundred_ms,
+        best_100m_ms: d.best_100m_ms,
+        best_200m_ms: d.best_200m_ms,
+        best_400m_ms: d.best_400m_ms,
+        best_1000m_ms: d.best_1000m_ms,
+        max_lean_left_deg: d.max_lean_left_deg,
+        max_lean_right_deg: d.max_lean_right_deg,
+        lean_estimation_method: d.lean_estimation_method,
+        vehicle_snapshot: d.vehicle_snapshot,
+        has_route_geometry: d.has_route_geometry,
+        created_at: d.created_at,
+      }));
+    return sendJson(res, 200, list);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_my_drive" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 200, null);
+    const body = await readJsonBody(req);
+    const rec = SAVED_DRIVES.get(String(body?.p_drive_id || ""));
+    if (!rec || rec.user_id !== user.id) return sendJson(res, 200, null);
+    return sendJson(res, 200, rec);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/get_session_revamp_meta" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    const sid = String(body?.p_session_id || "");
+    if (sid === SESSION_ORGANIZER_COMPETE) {
+      return sendJson(res, 200, {
+        session_kind: "track_day_multiplayer",
+        touring_checkpoints: null,
+        drag_config: null,
+        track_route_mode: "preset_circuit",
+        custom_venue_route_id: null,
+        payment_status: null,
+      });
+    }
+    if (sid === SESSION_PARTICIPANT_RIDE) {
+      return sendJson(res, 200, {
+        session_kind: "group_ride",
+        touring_checkpoints: null,
+        drag_config: null,
+        track_route_mode: "preset_circuit",
+        custom_venue_route_id: null,
+        payment_status: null,
+      });
+    }
+    return sendJson(res, 200, null);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/delete_my_drive" && req.method === "POST") {
+    const token = bearerToken(req);
+    const user = USERS_BY_TOKEN[token];
+    if (!user) return sendJson(res, 200, false);
+    const body = await readJsonBody(req);
+    const rec = SAVED_DRIVES.get(String(body?.p_drive_id || ""));
+    if (!rec || rec.user_id !== user.id) return sendJson(res, 200, false);
+    SAVED_DRIVES.delete(rec.id);
+    return sendJson(res, 200, true);
   }
   if (url.pathname === "/rest/v1/rpc/sessions_nearby") {
     return sendJson(res, 200, {

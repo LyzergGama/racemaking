@@ -79,6 +79,7 @@ export function OrganizerPanel({ sessionId, status, capacity, data, failed, chec
               {data.pending.map((r) => (
                 <li key={r.id} className="space-y-2 border border-line border-l-4 border-l-signal bg-graphite p-3">
                   <ApplicantInfo a={r.applicant} />
+                  {r.vehicleLabel && <p className="font-mono text-xs text-acid">{r.vehicleLabel}</p>}
                   <TechLabel>{t("requestedAt")} {formatInZone(r.createdAt, "WIB")}</TechLabel>
                   {decidable ? (
                     <div className="flex flex-wrap gap-2">
@@ -102,7 +103,11 @@ export function OrganizerPanel({ sessionId, status, capacity, data, failed, chec
             <ul className="space-y-2">
               {data.active.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 border border-line bg-graphite p-3">
-                  <div className="min-w-0 space-y-1"><ApplicantInfo a={p.profile} /><StatusPill>{t("activeBadge")}</StatusPill></div>
+                  <div className="min-w-0 space-y-1">
+                    <ApplicantInfo a={p.profile} />
+                    {p.vehicleLabel && <p className="font-mono text-xs text-acid">{p.vehicleLabel}</p>}
+                    <StatusPill>{t("activeBadge")}</StatusPill>
+                  </div>
                   {removable && !(checkInOpen && absentIds.includes(p.id)) && <ConfirmAction action={removeParticipant} fields={{ participantId: p.id, sessionId }} trigger={t("remove")} triggerClass="border-signal text-signal" title={t("removeTitle")} body={t("removeBody")} confirm={t("removeConfirm")} />}
                 </li>
               ))}

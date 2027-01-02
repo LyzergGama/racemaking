@@ -9,8 +9,9 @@ import { absentOf } from "@/features/arrival/model";
 import { getArrivalBoard } from "@/features/arrival/queries";
 import { LifecycleActions } from "@/features/sessions/LifecycleActions";
 import { MeetingPointPicker } from "@/features/sessions/MeetingPointPicker";
+import { SessionRosterPanel } from "@/features/live-session/SessionRosterPanel";
 import { CategoryChips, SessionStatusBadge } from "@/features/sessions/StatusBadge";
-import { getMySession, getSessionGeometry } from "@/features/sessions/queries";
+import { getMySession, getSessionGeometry, getSessionRevampMeta } from "@/features/sessions/queries";
 import { VenueGeometry } from "@/features/sessions/VenueGeometry";
 import { RouteSection } from "@/features/sessions/RouteSection";
 import { OrganizerPanel } from "@/features/participation/OrganizerPanel";
@@ -37,8 +38,13 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   const scope = editScope(s.status);
   const compete = groupOf(s.category) === "compete";
   const policy = routePolicy(s.category);
-  const routes = policy === "prohibited" ? null : await getSessionRoutes(s.id);
-  const geometry = s.venue_id ? (await getSessionGeometry(s.id)).geometry : null;
+  const [routes, geometryRes, revampRes] = await Promise.all([
+    policy === "prohibited" ? Promise.resolve(null) : getSessionRoutes(s.id),
+    s.venue_id ? getSessionGeometry(s.id) : Promise.resolve({ geometry: null, failed: false }),
+    getSessionRevampMeta(s.id),
+  ]);
+  const geometry = geometryRes.geometry;
+  const revamp = revampRes.meta;
   const participation = s.status === "draft" ? { data: null, failed: false } : await getOrganizerParticipation(s.id);
   // Arrival verification and the explicit Start control (Phase 6 M4). Only before the session starts.
   const preStart = s.status === "published" || s.status === "open" || s.status === "full";
@@ -58,10 +64,23 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
     <article className="mx-auto max-w-3xl space-y-5 p-4 md:p-8">
       <Link href="/sessions" className="rm-press inline-flex min-h-11 items-center gap-2 font-mono text-xs uppercase tracking-widest text-ash hover:text-bone"><ArrowLeft size={16} aria-hidden />{t("back")}</Link>
       <header className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2"><CategoryChips category={s.category} /><SessionStatusBadge status={s.status} /></div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CategoryChips
+            category={s.category}
+            sessionKind={revamp?.session_kind ?? s.session_kind}
+            paymentStatus={revamp?.payment_status ?? s.payment_status}
+          />
+          <SessionStatusBadge status={s.status} />
+        </div>
         <h1 className="break-words font-display text-4xl leading-none tracking-wide md:text-5xl">{s.title}</h1>
         <div className="stripe" aria-hidden />
       </header>
+      {revamp?.payment_status === "coming_soon" && (
+        <div role="note" className="border border-signal bg-graphite p-3 text-xs">
+          <strong className="font-mono uppercase tracking-wider text-signal">{t("premium.paymentComingSoonTitle")}</strong>
+          <p className="mt-1 text-ash">{t("premium.paymentComingSoonBody")}</p>
+        </div>
+      )}
       <section aria-label={t("detail.actions")} className="space-y-2">
         <LifecycleActions id={s.id} status={s.status} routeBlocked={routeBlocked} />
         {routeBlocked && s.status === "draft" && <p id="route-block-hint" role="note" className="text-xs text-signal">{t("route.missingBlock")}</p>}
@@ -70,6 +89,13 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
       <SessionLogistics sessionId={s.id} status={s.status} startsAt={s.starts_at} endsAt={s.ends_at} serverNow={serverNow}
         destination={destination ? { lat: destination.point.lat, lng: destination.point.lng, source: destination.source } : null}
         hasRoute={!!routes?.linked} route={linkedRoute.route} provider={resolveMapProvider()} />
+      {directionsLive && (
+        <SessionRosterPanel
+          sessionId={s.id}
+          active={directionsLive}
+          plannedRouteCoords={linkedRoute.route?.coordinates ?? null}
+        />
+      )}
       {preStart && <AutoRefresh />}
       {arrivals.failed && <p role="alert" className="border border-signal p-3 text-sm">{(await getTranslations("arrival.board"))("loadFailed")}</p>}
       {arrivals.data && <ArrivalBoard sessionId={s.id} startsAt={s.starts_at} endsAt={s.ends_at} data={arrivals.data} />}
@@ -77,6 +103,19 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
       <OrganizerPanel sessionId={s.id} status={s.status} capacity={s.capacity} data={participation.data} failed={participation.failed}
         checkInOpen={!!arrivals.data?.opened} absentIds={arrivals.data ? absentOf(arrivals.data).map((p) => p.participant_id) : []} />
       {routes && policy !== "prohibited" && <RouteSection sessionId={s.id} policy={policy} canEdit={canEditRoute(s.category, s.status)} linked={routes.linked} available={routes.available} failed={routes.failed} />}
+      {revamp?.touring_checkpoints && revamp.touring_checkpoints.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-display text-2xl">{t("detail.checkpoints")}</h2>
+          <ol className="space-y-1.5 border border-line bg-graphite p-3">
+            {revamp.touring_checkpoints.map((cp, idx) => (
+              <li key={`${cp.name}-${idx}`} className="border-b border-line/70 pb-1.5 last:border-b-0 last:pb-0">
+                <p className="text-sm font-medium text-bone">#{idx + 1} · {cp.name}</p>
+                <p className="font-mono text-xs text-ash">{cp.lat}, {cp.lng}{cp.note ? ` · ${cp.note}` : ""}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       <section className="space-y-1"><h2 className="font-display text-2xl">{t("detail.schedule")}</h2>
         {([["start", s.starts_at], ["end", s.ends_at]] as const).map(([k, iso]) => (
           <div key={k} className="border-b border-line py-2"><TechLabel>{t(`detail.${k}`)}</TechLabel>
@@ -87,6 +126,18 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
         <DataRow k={t("detail.capacityLabel")} v={String(s.capacity)} />
         <DataRow k={t("detail.vehicle")} v={s.vehicle_kind ? (await getTranslations("discovery"))(`vehicle.${s.vehicle_kind}`) : t("vehicleAny")} />
         {s.destination_label && <DataRow k={t("detail.destination")} v={s.destination_label} />}
+        {revamp?.drag_config && (
+          <DataRow
+            k={t("detail.dragConfig")}
+            v={`${revamp.drag_config.distance_m} m · ${(await getTranslations("create"))(`drag.mode.${revamp.drag_config.timing_mode}`)}${revamp.drag_config.tree_mode ? ` · ${(await getTranslations("create"))(`drag.tree.${revamp.drag_config.tree_mode}`)}` : ""}`}
+          />
+        )}
+        {revamp && (revamp.session_kind === "track_day_solo" || revamp.session_kind === "track_day_multiplayer") && (
+          <DataRow
+            k={t("detail.trackRouteMode")}
+            v={(await getTranslations("create"))(revamp.track_route_mode === "custom_venue_route" ? "trackDay.customVenueRoute" : "trackDay.presetCircuit")}
+          />
+        )}
         <div className="mt-3 space-y-3">
           <div><TechLabel>{t("detail.description")}</TechLabel><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.description ?? <span className="text-ash">{t("detail.noDescription")}</span>}</p></div>
           <div><TechLabel>{t("detail.requirements")}</TechLabel><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.requirements ?? <span className="text-ash">{t("detail.noRequirements")}</span>}</p></div>

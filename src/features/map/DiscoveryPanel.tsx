@@ -265,6 +265,7 @@ function SessionPreview({ session: s, onBack, geometry }: { session: PublicSessi
         sessionStatus={s.status}
         acceptsRequests={s.acceptsRequests}
         capacity={s.capacity}
+        requiredVehicleKind={s.vehicleKind}
         enabled={backendConfigured}
       />
     </article>

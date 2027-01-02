@@ -100,3 +100,13 @@ export async function deleteModification(fd: FormData) {
   await supabase.from("vehicle_modifications").delete().eq("id", str(fd, "id"));
   revalidatePath(`/profile/garage/${str(fd, "vehicle_id")}`);
 }
+
+export async function setDefaultVehicle(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const id = str(fd, "id");
+  const { error } = await supabase.rpc("set_default_vehicle", { p_vehicle_id: id });
+  if (error) return { error: error.code === "P0002" ? "garage.err.notFound" : "auth.generic" };
+  revalidatePath("/profile/garage");
+  revalidatePath(`/profile/garage/${id}`);
+  return { ok: true };
+}

@@ -1,8 +1,9 @@
 import { DIRECTIONS_STATUSES, directionsVisible, hasEnded } from "@/features/directions/access";
 import { resolveDestination } from "@/features/directions/directionsUrl";
-import { getVenuePoint, serverNowMs } from "@/features/directions/queries";
-import { getJoinedSession } from "@/features/participation/queries";
+import { getOrganizerRoute, getVenuePoint, serverNowMs } from "@/features/directions/queries";
+import { getJoinedRoute, getJoinedSession } from "@/features/participation/queries";
 import { getMySession } from "@/features/sessions/queries";
+import { getSessionRoutes } from "@/features/sessions/routeLink";
 import { idSchema } from "@/features/sessions/schema";
 import { env } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
@@ -19,6 +20,7 @@ export type SessionNavigationDeps = {
   getJoinedSession: typeof getJoinedSession;
   getVenuePoint: typeof getVenuePoint;
   nowMs: () => number;
+  getPlannedRouteCoords?: (sessionId: string, role: "organizer" | "participant", hasRoute?: boolean) => Promise<[number, number][] | undefined>;
 };
 
 const defaultDeps: SessionNavigationDeps = {
@@ -40,6 +42,21 @@ const defaultDeps: SessionNavigationDeps = {
   getJoinedSession,
   getVenuePoint,
   nowMs: serverNowMs,
+  getPlannedRouteCoords: async (sessionId, role, hasRoute) => {
+    try {
+      if (role === "participant") {
+        if (!hasRoute) return undefined;
+        const r = await getJoinedRoute(sessionId);
+        return r.route?.coordinates;
+      }
+      const routes = await getSessionRoutes(sessionId);
+      if (!routes.linked) return undefined;
+      const r = await getOrganizerRoute(routes.linked.id);
+      return r.route?.coordinates;
+    } catch {
+      return undefined;
+    }
+  },
 };
 
 function buildSafeDestinationLabel(
@@ -109,7 +126,10 @@ export async function resolveSessionNavigationTarget(
       return { ok: false, error: { reason, backHref } };
     }
 
-    const venue = !s.meeting_point && s.venue_id ? await deps.getVenuePoint(s.venue_id) : { point: null, failed: false };
+    const [venue, plannedRouteCoords] = await Promise.all([
+      !s.meeting_point && s.venue_id ? deps.getVenuePoint(s.venue_id) : Promise.resolve({ point: null, failed: false }),
+      deps.getPlannedRouteCoords ? deps.getPlannedRouteCoords(s.id, "organizer") : Promise.resolve(undefined),
+    ]);
     if (venue.failed) {
       return { ok: false, error: { reason: "load_failed", backHref } };
     }
@@ -136,6 +156,7 @@ export async function resolveSessionNavigationTarget(
           lng: resolved.point.lng,
           source: resolved.source === "meeting_point" ? "session_meeting_point" : "session_venue",
         },
+        ...(plannedRouteCoords ? { plannedRouteCoords } : {}),
       },
     };
   }
@@ -149,7 +170,10 @@ export async function resolveSessionNavigationTarget(
       return { ok: false, error: { reason, backHref } };
     }
 
-    const venue = !s.meetingPoint && s.venueId ? await deps.getVenuePoint(s.venueId) : { point: null, failed: false };
+    const [venue, plannedRouteCoords] = await Promise.all([
+      !s.meetingPoint && s.venueId ? deps.getVenuePoint(s.venueId) : Promise.resolve({ point: null, failed: false }),
+      deps.getPlannedRouteCoords ? deps.getPlannedRouteCoords(s.id, "participant", s.hasRoute) : Promise.resolve(undefined),
+    ]);
     if (venue.failed) {
       return { ok: false, error: { reason: "load_failed", backHref } };
     }
@@ -176,6 +200,7 @@ export async function resolveSessionNavigationTarget(
           lng: resolved.point.lng,
           source: resolved.source === "meeting_point" ? "session_meeting_point" : "session_venue",
         },
+        ...(plannedRouteCoords ? { plannedRouteCoords } : {}),
       },
     };
   }

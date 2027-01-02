@@ -21,7 +21,7 @@ describe("COMPETE form shows and submits the Sentul Kecil ids", () => {
   it("lists the venue/track for its categories and posts the venue id and track id of the chosen option", async () => {
     const u = userEvent.setup(); wrap(options);
     await u.click(document.querySelector('input[type="radio"][value="compete"]') as HTMLInputElement);
-    await u.selectOptions(sel("category"), "track_session");
+    await u.selectOptions(sel("sessionKind"), "track_day_multiplayer");
     const labels = [...sel("trackId").options].map((o) => o.textContent);
     expect(labels).toContain("Sentul Kecil · Jawa Barat · Karting (1.23 km)");
     expect([...sel("trackId").options].map((o) => o.value)).toEqual(["", TR]);
@@ -32,15 +32,15 @@ describe("COMPETE form shows and submits the Sentul Kecil ids", () => {
   it("switching category clears the selection, and another category offers only its own pairs", async () => {
     const u = userEvent.setup(); wrap(options);
     await u.click(document.querySelector('input[type="radio"][value="compete"]') as HTMLInputElement);
-    await u.selectOptions(sel("category"), "track_session"); await u.selectOptions(sel("trackId"), TR);
-    await u.selectOptions(sel("category"), "drag_event");
+    await u.selectOptions(sel("sessionKind"), "track_day_multiplayer"); await u.selectOptions(sel("trackId"), TR);
+    await u.selectOptions(sel("sessionKind"), "drag_race_multiplayer");
     expect(sel("trackId").value).toBe(""); expect(hidden().value).toBe("");
     expect([...sel("trackId").options].map((o) => o.value)).toEqual(["", TR2]);
   });
   it("with no eligible option the select has nothing to pick (the symptom of the reported defect)", async () => {
     const u = userEvent.setup(); wrap([]);
     await u.click(document.querySelector('input[type="radio"][value="compete"]') as HTMLInputElement);
-    await u.selectOptions(sel("category"), "track_session");
+    await u.selectOptions(sel("sessionKind"), "track_day_solo");
     expect([...sel("trackId").options].map((o) => o.value)).toEqual([""]);
   });
 });

@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
+import type { GeoJSONSource, Map as MapLibreMap, Marker as MapLibreMarker } from "maplibre-gl";
 import { useTranslations } from "next-intl";
 import { MAP_COLORS } from "@/components/map/colors";
 import { haversineM } from "@/lib/geo/distance";
@@ -14,6 +14,7 @@ import {
   MAP_LOAD_TIMEOUT_MS,
   type MapStatus,
 } from "@/features/map/discovery/mapStatus";
+import type { LiveParticipantView } from "@/features/live-session/types";
 import { headingDeltaDeg, polylineBounds, splitRouteAtProgress } from "./geo";
 import { GpsMarkerAnimator, type InterpolatedMarkerFrame } from "./markerInterpolation";
 import type {
@@ -38,6 +39,9 @@ type Props = {
   cameraMode: CameraMode;
   following: boolean;
   fitTrigger: number;
+  remoteParticipants?: LiveParticipantView[];
+  onSelectParticipant?: (member: LiveParticipantView) => void;
+  focusPoint?: { lng: number; lat: number; seq: number } | null;
   onUserDrag: () => void;
   onMapClickDestination?: (lng: number, lat: number) => void;
   onStatus?: (status: MapStatus) => void;
@@ -147,15 +151,35 @@ export function NavigationMapCanvas({
   cameraMode,
   following,
   fitTrigger,
+  remoteParticipants = [],
+  onSelectParticipant,
+  focusPoint = null,
   onUserDrag,
   onMapClickDestination,
   onStatus,
 }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const loadedRef = useRef(false);
   const initialFramedRef = useRef(false);
   const animatorRef = useRef<GpsMarkerAnimator | null>(null);
+  const remoteMarkersRef = useRef<
+    Map<
+      string,
+      {
+        marker: MapLibreMarker;
+        animator: GpsMarkerAnimator;
+        rootEl: HTMLButtonElement;
+        photoWrapEl: HTMLDivElement;
+        arrowEl: HTMLSpanElement;
+        nameEl: HTMLSpanElement;
+        dotEl: HTMLSpanElement;
+        photoUrl: string | null;
+        member: LiveParticipantView;
+      }
+    >
+  >(new Map());
   const prevMarkerPhaseRef = useRef<NavigationPhase>(phase);
   const [mapReadySeq, setMapReadySeq] = useState(0);
   const t = useTranslations("map");
@@ -163,12 +187,14 @@ export function NavigationMapCanvas({
   const statusRef = useRef(onStatus);
   const dragRef = useRef(onUserDrag);
   const clickRef = useRef(onMapClickDestination);
+  const selectParticipantRef = useRef(onSelectParticipant);
   const phaseRef = useRef(phase);
 
   useEffect(() => {
     statusRef.current = onStatus;
     dragRef.current = onUserDrag;
     clickRef.current = onMapClickDestination;
+    selectParticipantRef.current = onSelectParticipant;
     phaseRef.current = phase;
   });
 
@@ -247,12 +273,16 @@ export function NavigationMapCanvas({
     });
     animatorRef.current = animator;
 
+    const remoteMarkers = remoteMarkersRef.current;
+
     const handleVisibilityChange = () => {
       if (typeof document === "undefined") return;
       if (document.visibilityState === "hidden") {
         animator.pauseLoop();
+        for (const entry of remoteMarkers.values()) entry.animator.pauseLoop();
       } else {
         animator.syncNow();
+        for (const entry of remoteMarkers.values()) entry.animator.syncNow();
       }
     };
     if (typeof document !== "undefined") {
@@ -264,6 +294,7 @@ export function NavigationMapCanvas({
     (async () => {
       try {
         const ml = await import("maplibre-gl");
+        mlRef.current = ml;
         ml.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
         if (dead || !el.current) return;
 
@@ -404,6 +435,11 @@ export function NavigationMapCanvas({
       if (animatorRef.current === animator) {
         animatorRef.current = null;
       }
+      for (const entry of remoteMarkers.values()) {
+        entry.animator.dispose();
+        entry.marker.remove();
+      }
+      remoteMarkers.clear();
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
       }
@@ -596,6 +632,188 @@ export function NavigationMapCanvas({
       // Ignore MapLibre camera errors during teardown or zero-sized headless container
     }
   }, [mapReadySeq, phase, route, position, progress, destination, cameraMode, following, fitTrigger]);
+
+  // Synchronize remote live-session participant markers (Garage vehicle photo above marker + smooth rAF interpolation)
+  useEffect(() => {
+    const map = mapRef.current;
+    const ml = mlRef.current;
+    if (!map || !ml || !loadedRef.current) return;
+
+    const activeIds = new Set<string>();
+    const reduced = prefersReducedMotion();
+
+    for (const member of remoteParticipants) {
+      if (member.isMe || !member.isSharing || !member.liveLocation) continue;
+      const loc = member.liveLocation;
+      activeIds.add(member.userId);
+
+      let entry = remoteMarkersRef.current.get(member.userId);
+      if (!entry) {
+        const rootEl = document.createElement("button");
+        rootEl.type = "button";
+        rootEl.className = "flex flex-col items-center cursor-pointer bg-transparent border-0 p-0 focus:outline-none";
+        rootEl.setAttribute("data-testid", `live-participant-marker-${member.username}`);
+        rootEl.setAttribute(
+          "aria-label",
+          member.vehicleSnapshot ? `${member.displayName} — ${member.vehicleSnapshot.label}` : member.displayName,
+        );
+
+        // Selected Garage vehicle image displayed above the participant map marker
+        const photoWrapEl = document.createElement("div");
+        photoWrapEl.className =
+          "h-10 w-14 overflow-hidden border-2 bg-obsidian shadow-lg flex items-center justify-center";
+
+        const nameEl = document.createElement("span");
+        nameEl.className =
+          "mt-0.5 max-w-[116px] truncate border border-line bg-obsidian/95 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-bone shadow";
+
+        const pinWrap = document.createElement("span");
+        pinWrap.className = "relative mt-0.5 flex h-5 w-5 items-center justify-center";
+
+        const arrowEl = document.createElement("span");
+        arrowEl.className = "absolute -top-2 text-[10px] leading-none font-bold";
+        arrowEl.textContent = "▲";
+        arrowEl.style.transformOrigin = "50% 14px";
+
+        const dotEl = document.createElement("span");
+        dotEl.className = "h-3.5 w-3.5 rounded-full border-2 border-obsidian shadow";
+
+        pinWrap.appendChild(arrowEl);
+        pinWrap.appendChild(dotEl);
+        rootEl.appendChild(photoWrapEl);
+        rootEl.appendChild(nameEl);
+        rootEl.appendChild(pinWrap);
+
+        const marker = new ml.Marker({ element: rootEl, anchor: "bottom" })
+          .setLngLat([loc.lng, loc.lat])
+          .addTo(map);
+
+        const remoteAnimator = new GpsMarkerAnimator({
+          onFrame(frame) {
+            marker.setLngLat([frame.lng, frame.lat]);
+            if (frame.headingDeg !== null && !frame.stale) {
+              arrowEl.style.display = "block";
+              arrowEl.style.transform = `rotate(${Math.round(frame.headingDeg)}deg)`;
+            } else {
+              arrowEl.style.display = "none";
+            }
+          },
+          onClear() {
+            // Marker removal handled explicitly when member stops sharing
+          },
+        });
+
+        const created = {
+          marker,
+          animator: remoteAnimator,
+          rootEl,
+          photoWrapEl,
+          arrowEl,
+          nameEl,
+          dotEl,
+          photoUrl: "__unset__" as string | null,
+          member,
+        };
+
+        rootEl.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          selectParticipantRef.current?.(created.member);
+        });
+
+        remoteMarkersRef.current.set(member.userId, created);
+        entry = created;
+      }
+
+      entry.member = member;
+      entry.nameEl.textContent = member.displayName;
+      entry.rootEl.setAttribute(
+        "aria-label",
+        member.vehicleSnapshot ? `${member.displayName} — ${member.vehicleSnapshot.label}` : member.displayName,
+      );
+
+      // Update status accent colors (Acid Lime = sharing, Signal Orange = alert, Ash = stale/stopped)
+      const isAlert = member.status === "off_route" || member.status === "behind";
+      const isMuted =
+        member.status === "stale" ||
+        member.status === "disconnected" ||
+        member.status === "stopped" ||
+        member.status === "gps_weak";
+      const borderColor = isAlert ? MAP_COLORS.signal : isMuted ? MAP_COLORS.ash : MAP_COLORS.acid;
+      entry.photoWrapEl.style.borderColor = borderColor;
+      entry.dotEl.style.backgroundColor = borderColor;
+      entry.arrowEl.style.color = borderColor;
+      entry.rootEl.style.opacity = member.status === "disconnected" ? "0.55" : member.status === "stale" ? "0.75" : "1";
+
+      // Update Garage vehicle photo thumbnail only when URL actually changes
+      if (entry.photoUrl !== member.vehiclePhotoUrl) {
+        entry.photoUrl = member.vehiclePhotoUrl;
+        entry.photoWrapEl.replaceChildren();
+        if (member.vehiclePhotoUrl) {
+          const img = document.createElement("img");
+          img.src = member.vehiclePhotoUrl;
+          img.alt = member.vehicleSnapshot?.label ?? member.displayName;
+          img.className = "h-full w-full object-cover";
+          img.loading = "lazy";
+          entry.photoWrapEl.appendChild(img);
+        } else {
+          const fallback = document.createElement("span");
+          fallback.className = "font-mono text-[9px] uppercase tracking-wider text-bone px-1 text-center";
+          fallback.textContent =
+            member.vehicleSnapshot?.kind === "car"
+              ? "CAR"
+              : member.vehicleSnapshot?.kind === "motorcycle"
+                ? "MOTO"
+                : "ORG";
+          entry.photoWrapEl.appendChild(fallback);
+        }
+      }
+
+      if (member.status === "stale" || member.status === "disconnected") {
+        entry.animator.freeze();
+      } else {
+        const fixTs = Date.parse(loc.fix_recorded_at);
+        const tsMs = Number.isFinite(fixTs) ? fixTs : Date.now();
+        entry.animator.pushTarget(
+          {
+            lng: loc.lng,
+            lat: loc.lat,
+            accuracyLng: loc.lng,
+            accuracyLat: loc.lat,
+            accuracyM: loc.accuracy_m,
+            headingDeg: loc.heading_deg,
+            fixMonoMs: tsMs,
+            fixTimestampMs: tsMs,
+            speedMps: loc.speed_mps,
+          },
+          { reducedMotion: reduced },
+        );
+      }
+    }
+
+    // Remove markers for participants who stopped sharing, left, or were removed
+    for (const [uid, entry] of remoteMarkersRef.current.entries()) {
+      if (!activeIds.has(uid)) {
+        entry.animator.dispose();
+        entry.marker.remove();
+        remoteMarkersRef.current.delete(uid);
+      }
+    }
+  }, [mapReadySeq, remoteParticipants]);
+
+  // Smoothly pan to a tapped participant when explicitly requested from the roster
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loadedRef.current || !focusPoint) return;
+    try {
+      map.easeTo({
+        center: [focusPoint.lng, focusPoint.lat],
+        zoom: Math.max(map.getZoom(), 15.5),
+        duration: prefersReducedMotion() ? 0 : 450,
+      });
+    } catch {
+      // Ignore camera errors during teardown
+    }
+  }, [mapReadySeq, focusPoint]);
 
   return (
     <>

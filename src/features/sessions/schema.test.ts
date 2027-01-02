@@ -139,3 +139,146 @@ describe("tracksFor", () => {
     expect(tracksFor(all, "")).toEqual([]);
   });
 });
+
+describe("parseCreateInput: Session System Revamp (9 kinds)", () => {
+  const ROUTE_ID = "20000001-0000-4000-8000-000000000000";
+
+  it("maps Group Ride and Touring to legacy convoy category and preserves touring checkpoints", () => {
+    const gr = parseCreateInput({ ...ride, sessionKind: "group_ride", category: "" }, NOW);
+    expect(gr.ok && gr.data).toMatchObject({
+      category: "convoy",
+      session_kind: "group_ride",
+      destination_label: "Lembang",
+    });
+
+    const cps = JSON.stringify([
+      { name: "Rest Area KM 57", lat: -6.341, lng: 107.302, note: "Refuel" },
+      { name: "Puncak Pass", lat: -6.702, lng: 106.995 },
+    ]);
+    const tr = parseCreateInput(
+      { ...ride, sessionKind: "touring", category: "", touringCheckpoints: cps },
+      NOW,
+    );
+    expect(tr.ok && tr.data).toMatchObject({
+      category: "convoy",
+      session_kind: "touring",
+      destination_label: "Lembang",
+    });
+    expect(tr.ok && tr.data.touring_checkpoints).toHaveLength(2);
+  });
+
+  it("rejects malformed touring checkpoints or coordinates outside Indonesia", () => {
+    const badJson = parseCreateInput(
+      { ...ride, sessionKind: "touring", touringCheckpoints: "not-json" },
+      NOW,
+    );
+    expect(bad(badJson)).toEqual({ error: "sessions.err.touringCheckpoints", field: "touringCheckpoints" });
+
+    const outOfBounds = parseCreateInput(
+      { ...ride, sessionKind: "touring", touringCheckpoints: JSON.stringify([{ name: "Tokyo", lat: 35.68, lng: 139.69 }]) },
+      NOW,
+    );
+    expect(bad(outOfBounds)?.error).toBe("sessions.err.touringCheckpoints");
+  });
+
+  it("maps Premium Event to community_event + premium_event (route optional) with no payment fields accepted", () => {
+    const pr = parseCreateInput({ ...ride, sessionKind: "premium_event", category: "" }, NOW);
+    expect(pr.ok && pr.data).toMatchObject({
+      category: "community_event",
+      session_kind: "premium_event",
+    });
+  });
+
+  it("allows capacity = 1 for SOLO RACE kinds and rejects capacity = 1 for MULTIPLAYER", () => {
+    const soloTrack = parseCreateInput(
+      { ...track, sessionKind: "track_day_solo", category: "", capacity: "1" },
+      NOW,
+    );
+    expect(soloTrack.ok && soloTrack.data).toMatchObject({
+      category: "track_day",
+      session_kind: "track_day_solo",
+      capacity: 1,
+      track_route_mode: "preset_circuit",
+    });
+
+    const multiTrack = parseCreateInput(
+      { ...track, sessionKind: "track_day_multiplayer", category: "", capacity: "1" },
+      NOW,
+    );
+    expect(bad(multiTrack)).toEqual({ error: "sessions.err.capacity", field: "capacity" });
+  });
+
+  it("supports Track Day custom venue-bound route mode while preserving approved venue/track validation", () => {
+    const customOk = parseCreateInput(
+      {
+        ...track,
+        sessionKind: "track_day_multiplayer",
+        category: "",
+        trackRouteMode: "custom_venue_route",
+        customVenueRouteId: ROUTE_ID,
+      },
+      NOW,
+    );
+    expect(customOk.ok && customOk.data).toMatchObject({
+      category: "track_day",
+      session_kind: "track_day_multiplayer",
+      venue_id: VENUE,
+      track_configuration_id: TRACK,
+      track_route_mode: "custom_venue_route",
+      custom_venue_route_id: ROUTE_ID,
+    });
+
+    const customMissing = parseCreateInput(
+      {
+        ...track,
+        sessionKind: "track_day_solo",
+        category: "",
+        capacity: "1",
+        trackRouteMode: "custom_venue_route",
+        customVenueRouteId: "",
+      },
+      NOW,
+    );
+    expect(bad(customMissing)).toEqual({
+      error: "sessions.err.customVenueRouteRequired",
+      field: "customVenueRouteId",
+    });
+  });
+
+  it("parses and validates Drag Race distance and timing configuration", () => {
+    const dragOk = parseCreateInput(
+      {
+        ...track,
+        sessionKind: "drag_race_solo",
+        category: "",
+        capacity: "1",
+        dragDistanceM: "402",
+        dragTimingMode: "standing_start",
+        dragTreeMode: "pro",
+      },
+      NOW,
+    );
+    expect(dragOk.ok && dragOk.data).toMatchObject({
+      category: "drag_event",
+      session_kind: "drag_race_solo",
+      drag_config: {
+        distance_m: 402,
+        timing_mode: "standing_start",
+        tree_mode: "pro",
+      },
+    });
+
+    const dragBad = parseCreateInput(
+      {
+        ...track,
+        sessionKind: "drag_race_multiplayer",
+        category: "",
+        dragDistanceM: "999",
+        dragTimingMode: "standing_start",
+      },
+      NOW,
+    );
+    expect(bad(dragBad)).toEqual({ error: "sessions.err.dragConfig", field: "dragDistanceM" });
+  });
+});
+

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimiter } from "@/lib/rate-limit";
 import { mapDbError } from "./errors";
-import { canCancel, canComplete, canPublish, editScope, isCategory, isStatus, type SessionStatus } from "./lifecycle";
+import { canCancel, canComplete, canPublish, editScope, isCategory, isSessionKind, isStatus, type SessionStatus } from "./lifecycle";
 import { idSchema, parseCreateInput, parseEditInput } from "./schema";
 
 /**
@@ -48,12 +48,12 @@ export async function updateSession(_prev: SessionFormState, fd: FormData): Prom
   const { supabase, user } = await requireUser();
   const id = str(fd, "id");
   if (!idSchema.safeParse(id).success) return { error: "sessions.err.notFound" };
-  const { data: cur, error: readErr } = await supabase.from("sessions").select("status, category").eq("id", id).eq("organizer_id", user.id).maybeSingle();
+  const { data: cur, error: readErr } = await supabase.from("sessions").select("status, category, session_kind").eq("id", id).eq("organizer_id", user.id).maybeSingle();
   if (readErr) return { error: mapDbError(readErr) };
   if (!cur || !isStatus(cur.status) || !isCategory(cur.category)) return { error: "sessions.err.notFound" };
   const scope = editScope(cur.status);
   if (scope === "none") return { error: "sessions.err.readOnly" };
-  const p = parseEditInput(raw(fd), scope, cur.category, Date.now());
+  const p = parseEditInput(raw(fd), scope, cur.category, Date.now(), isSessionKind(cur.session_kind) ? cur.session_kind : undefined);
   if (!p.ok) return { error: p.error, field: p.field };
   const { data, error } = await supabase.from("sessions").update(p.data).eq("id", id).eq("organizer_id", user.id).select("id");
   if (error) return { error: mapDbError(error) };
