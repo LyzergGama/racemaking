@@ -886,6 +886,7 @@ export function NavigationScreen({
             key={mapAttempt}
             provider={provider}
             position={position}
+            gpsState={gpsState}
             destination={destination}
             route={route}
             progress={progress}
