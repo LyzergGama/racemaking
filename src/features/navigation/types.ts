@@ -159,4 +159,5 @@ export type SessionNavigationTarget = {
   source: "meeting_point" | "venue";
   defaultVehicleMode?: VehicleMode;
   destination: NavigationDestination;
+  plannedRouteCoords?: [number, number][];
 };

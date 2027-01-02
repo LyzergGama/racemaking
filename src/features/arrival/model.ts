@@ -12,8 +12,22 @@ const board = z.object({
   participants: z.array(z.object({ participant_id: z.string(), username: z.string(), alias: z.string().nullable(), verified: z.boolean(), method })),
 });
 const notification = z.object({
-  notification_id: z.string(), session_id: z.string(), kind: z.enum(["arrival_extended", "participant_removed"]), new_deadline: z.string().nullable(),
-  created_at: z.string(), read_at: z.string().nullable(), session_category: z.string(), starts_at: z.string(),
+  notification_id: z.string(),
+  session_id: z.string(),
+  kind: z.enum(["arrival_extended", "participant_removed", "participant_off_route", "participant_behind"]),
+  new_deadline: z.string().nullable(),
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+  session_category: z.string(),
+  starts_at: z.string(),
+  metadata: z
+    .object({
+      participant_name: z.string().optional(),
+      distance_m: z.number().optional(),
+      alert_id: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export type MyCheckIn = z.infer<typeof myCheckIn>;

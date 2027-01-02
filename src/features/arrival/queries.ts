@@ -13,4 +13,4 @@ async function read<T>(rpc: string, args: Record<string, unknown> | undefined, p
 const none = Promise.resolve({ data: null, failed: false });
 export const getMyCheckIn = (sessionId: string) => (idSchema.safeParse(sessionId).success ? read("get_my_check_in", { p_session_id: sessionId }, parseMyCheckIn) : none);
 export const getArrivalBoard = (sessionId: string) => (idSchema.safeParse(sessionId).success ? read("get_session_arrivals", { p_session_id: sessionId }, parseBoard) : none);
-export const listNotifications = () => read("list_my_notifications", undefined, parseNotifications);
+export const listNotifications = () => read("list_my_notifications_v2", undefined, parseNotifications);
